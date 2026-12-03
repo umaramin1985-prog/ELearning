@@ -14,6 +14,7 @@ import { getRatingsForCourse } from '../services/ratingService';
 import StarRating from '../components/StarRating';
 import ReviewModal from '../components/ReviewModal';
 import ShortcutDeck from '../components/ShortcutDeck';
+import ProjectExplorer from '../components/ProjectExplorer';
 import './Courses.css';
 
 const DEFAULT_ASSIGNMENT_FILES = [
@@ -33,6 +34,13 @@ const ALL_ASSIGNMENT_FILES = (
     Array.isArray(globalThis.__ASSIGNMENT_FILES__) && globalThis.__ASSIGNMENT_FILES__.length > 0
         ? globalThis.__ASSIGNMENT_FILES__
         : DEFAULT_ASSIGNMENT_FILES
+);
+
+// Capstone project folder trees discovered from public/docs/Projects at build time (see vite.config.js)
+const PROJECT_TREE = (
+    globalThis.__PROJECT_TREE__ && typeof globalThis.__PROJECT_TREE__ === 'object'
+        ? globalThis.__PROJECT_TREE__
+        : {}
 );
 
 const formatFileSize = (bytes) => {
@@ -288,6 +296,19 @@ const Courses = () => {
         return isEnrolled(moduleId) || isCompleted(moduleId) || isAdmin;
     };
 
+    // Capstone project tree for a module, only for students subscribed to that module or the full course (and admins)
+    const getAccessibleProjectTree = (moduleId) => {
+        const tree = PROJECT_TREE[activeTab]?.[moduleId];
+        if (!tree || !canAccessAssignments(moduleId)) return null;
+        return tree;
+    };
+
+    const renderModuleProjects = (moduleId, moduleLabel) => {
+        const tree = getAccessibleProjectTree(moduleId);
+        if (!tree) return null;
+        return <ProjectExplorer key={`${activeTab}-${moduleId}`} tree={tree} moduleLabel={moduleLabel} />;
+    };
+
     const renderModuleAssignments = (moduleId) => {
         const files = getModuleAssignments(moduleId);
         if (files.length === 0 || !canAccessAssignments(moduleId)) return null;
@@ -341,6 +362,7 @@ const Courses = () => {
 
     const renderModuleHeader = (moduleNum, moduleTitle, moduleId) => {
         const accessibleAssignments = canAccessAssignments(moduleId) ? getModuleAssignments(moduleId) : [];
+        const accessibleProjectTree = getAccessibleProjectTree(moduleId);
         return (
             <div style={{ display: 'flex', alignItems: 'center', gap: 'clamp(0.75rem, 2vw, 1.5rem)', width: '100%' }}>
                 <span className="module-number">{moduleNum}</span>
@@ -351,6 +373,11 @@ const Courses = () => {
                             {accessibleAssignments.length > 0 && (
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
                                     <i className="fa-solid fa-file-arrow-down"></i> {accessibleAssignments.length} {accessibleAssignments.length === 1 ? 'Assignment' : 'Assignments'}
+                                </span>
+                            )}
+                            {accessibleProjectTree && (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(232, 163, 23, 0.14)', color: '#d97706', border: '1px solid rgba(232, 163, 23, 0.35)' }}>
+                                    <i className="fa-solid fa-folder-tree"></i> {accessibleProjectTree.fileCount} Project {accessibleProjectTree.fileCount === 1 ? 'File' : 'Files'}
                                 </span>
                             )}
                             {isCompleted(moduleId) ? (
@@ -724,6 +751,7 @@ const Courses = () => {
                                                             🚀 Conclusion: "By the end of Module-1, you'll confidently transform messy data from any source into clean, report-ready datasets".
                                                         </div>
                                                         {renderModuleAssignments('module-1')}
+                                                        {renderModuleProjects('module-1', 'Module 1 Projects')}
                                                     </div>
                                                 )}
                                             </div>
@@ -758,6 +786,7 @@ const Courses = () => {
                                                             <li><strong>Advance Logic & Hierarchies:</strong> SWITCH, DIVIDE, PATH, PATHITEM, EARLIER.</li>
                                                         </ul>
                                                         {renderModuleAssignments('module-2')}
+                                                        {renderModuleProjects('module-2', 'Module 2 Projects')}
                                                     </div>
                                                 )}
                                             </div>
@@ -790,6 +819,7 @@ const Courses = () => {
                                                             <br />Information hierarchy and cognitive load
                                                             <br />Consistency across tools like Power BI and Tableau.
                                                         </div>
+                                                        {renderModuleProjects('module-3', 'Module 3 Projects')}
 
 
                                                     </div>
@@ -818,6 +848,7 @@ const Courses = () => {
                                                             <li><strong>Performance Optimization:</strong> Normaliziation, Denormalization & Model Efficiency</li>
                                                             <li><strong>Advanced DAX Engineering:</strong> Measures, Calculated Table and Business Logic</li>
                                                         </ul>
+                                                        {renderModuleProjects('module-4', 'Module 4 Projects')}
 
 
                                                     </div>
@@ -846,6 +877,7 @@ const Courses = () => {
                                                             <li><strong>Enterprise Security:</strong> Row-Level Security (RLS) & Access Control</li>
                                                             <li><strong>Monitoring, Troubleshooting & Refresh Optimization</strong></li>
                                                         </ul>
+                                                        {renderModuleProjects('module-5', 'Module 5 Projects')}
 
 
                                                     </div>
@@ -876,6 +908,7 @@ const Courses = () => {
                                                             <li><strong>End-to-End Business Intelligence Project</strong></li>
                                                             <li><strong>Presenting Insights to Stakeholders</strong></li>
                                                         </ul>
+                                                        {renderModuleProjects('module-6', 'Module 6 Projects')}
 
 
                                                     </div>

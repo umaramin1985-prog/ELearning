@@ -1,0 +1,534 @@
+/* Windows Explorer–style Capstone Projects browser */
+.project-explorer {
+    margin-top: 1.75rem;
+    border-radius: 14px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    box-shadow: var(--box-shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    --pe-folder: #e8a317;
+    --pe-hover: rgba(var(--primary-rgb), 0.07);
+    --pe-selected: rgba(var(--primary-rgb), 0.14);
+    --pe-chrome: var(--bg-alt);
+}
+
+[data-theme="dark"] .project-explorer {
+    --pe-folder: #f5c04a;
+}
+
+.pe-folder-icon {
+    color: var(--pe-folder);
+}
+
+/* Title bar */
+.pe-titlebar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 1rem 1.15rem 0.85rem;
+    background: var(--pe-chrome);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.pe-title {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.pe-title > i {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(var(--primary-rgb), 0.12);
+    color: var(--primary-color);
+    flex-shrink: 0;
+}
+
+.project-explorer .pe-title h4 {
+    margin: 0;
+    font-size: 1.08rem;
+    color: var(--text-main);
+}
+
+.project-explorer .pe-title p {
+    margin: 0.15rem 0 0 0;
+    font-size: 0.85rem;
+    line-height: 1.45;
+    color: var(--text-light);
+}
+
+.pe-total-badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.28rem 0.75rem;
+    border-radius: 999px;
+    background: rgba(var(--primary-rgb), 0.12);
+    color: var(--primary-color);
+    border: 1px solid rgba(var(--primary-rgb), 0.25);
+    white-space: nowrap;
+}
+
+/* Toolbar: nav buttons + address bar + search */
+.pe-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.75rem;
+    background: var(--pe-chrome);
+    border-bottom: 1px solid var(--border-color);
+    flex-wrap: wrap;
+}
+
+.pe-nav-buttons {
+    display: flex;
+    gap: 0.15rem;
+}
+
+.pe-nav-buttons button {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-main);
+    cursor: pointer;
+    font-size: 0.82rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease;
+}
+
+.pe-nav-buttons button:hover:not(:disabled) {
+    background: var(--pe-hover);
+}
+
+.pe-nav-buttons button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.pe-address-bar {
+    flex: 1 1 280px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.32rem 0.6rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-main);
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+}
+
+.pe-address-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.pe-address-bar > .pe-folder-icon {
+    font-size: 0.85rem;
+    margin-right: 0.25rem;
+}
+
+.pe-crumb {
+    border: none;
+    background: transparent;
+    color: var(--text-main);
+    font-size: 0.84rem;
+    padding: 0.12rem 0.35rem;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.pe-crumb:hover {
+    background: var(--pe-hover);
+}
+
+.pe-crumb.active {
+    font-weight: 600;
+}
+
+.pe-crumb-sep {
+    font-size: 0.6rem;
+    color: var(--text-light);
+}
+
+.pe-search {
+    position: relative;
+    flex: 0 1 220px;
+    min-width: 160px;
+}
+
+.pe-search > i {
+    position: absolute;
+    left: 0.6rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.78rem;
+    color: var(--text-light);
+    pointer-events: none;
+}
+
+.pe-search input {
+    width: 100%;
+    padding: 0.38rem 1.8rem 0.38rem 1.85rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-main);
+    color: var(--text-main);
+    font-size: 0.84rem;
+    font-family: inherit;
+}
+
+.pe-search input:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.15);
+}
+
+.pe-search button {
+    position: absolute;
+    right: 0.35rem;
+    top: 50%;
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: var(--text-light);
+    font-size: 1rem;
+    cursor: pointer;
+    line-height: 1;
+}
+
+/* Body: navigation pane + content pane */
+.pe-body {
+    display: grid;
+    grid-template-columns: minmax(200px, 260px) 1fr;
+    min-height: 240px;
+    max-height: 440px;
+}
+
+.pe-nav-pane {
+    border-right: 1px solid var(--border-color);
+    overflow: auto;
+    padding: 0.45rem 0.25rem;
+    background: var(--card-bg);
+}
+
+.project-explorer ul.pe-tree,
+.project-explorer .pe-tree ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.project-explorer .pe-tree li {
+    padding: 0;
+    margin: 0;
+}
+
+.project-explorer .pe-tree li::before {
+    content: none;
+}
+
+.pe-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 0.1rem;
+    border-radius: 5px;
+    padding-right: 0.35rem;
+}
+
+.pe-tree-row:hover {
+    background: var(--pe-hover);
+}
+
+.pe-tree-row.current {
+    background: var(--pe-selected);
+}
+
+.pe-tree-toggle,
+.pe-tree-toggle-spacer {
+    width: 20px;
+    height: 26px;
+    flex-shrink: 0;
+}
+
+.pe-tree-toggle {
+    border: none;
+    background: transparent;
+    color: var(--text-light);
+    font-size: 0.6rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.pe-tree-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: none;
+    background: transparent;
+    color: var(--text-main);
+    font-size: 0.84rem;
+    text-align: left;
+    padding: 0.28rem 0.15rem;
+    cursor: pointer;
+}
+
+.pe-tree-label span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pe-tree-row.current .pe-tree-label {
+    font-weight: 600;
+}
+
+.pe-content-pane {
+    overflow: auto;
+    background: var(--card-bg);
+}
+
+.pe-list-header,
+.pe-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 0.55fr) 110px;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0 0.9rem;
+}
+
+.pe-list-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 32px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-light);
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.pe-row {
+    width: 100%;
+    min-height: 36px;
+    border: none;
+    border-bottom: 1px solid transparent;
+    background: transparent;
+    color: var(--text-main);
+    font-size: 0.86rem;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.12s ease;
+}
+
+.pe-row:hover {
+    background: var(--pe-hover);
+}
+
+.pe-row.selected,
+.pe-row:focus-visible {
+    background: var(--pe-selected);
+    outline: none;
+}
+
+.pe-name-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.pe-name-cell > i {
+    font-size: 1rem;
+    width: 18px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+/* File icon with optional Windows-style shortcut arrow overlay for linked files */
+.pe-file-icon {
+    position: relative;
+    width: 18px;
+    flex-shrink: 0;
+    display: inline-flex;
+    justify-content: center;
+}
+
+.pe-file-icon > i {
+    font-size: 1rem;
+}
+
+.pe-shortcut-badge {
+    position: absolute;
+    left: -4px;
+    bottom: -3px;
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.pe-shortcut-badge i {
+    font-size: 0.42rem;
+    color: #1a73e8;
+    transform: rotate(90deg);
+}
+
+[data-theme="dark"] .pe-shortcut-badge i {
+    color: #8ab4f8;
+}
+
+.pe-type-badge {
+    margin-right: 0.35rem;
+    font-size: 0.78rem;
+    color: #1a73e8;
+}
+
+[data-theme="dark"] .pe-type-badge {
+    color: #8ab4f8;
+}
+
+.pe-name-stack {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0.3rem 0;
+}
+
+.pe-name-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pe-location-text {
+    font-size: 0.74rem;
+    color: var(--text-light);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pe-col-type {
+    font-size: 0.8rem;
+    color: var(--text-light);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pe-col-size {
+    font-size: 0.8rem;
+    color: var(--text-light);
+    text-align: right;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.pe-list-header .pe-col-size {
+    display: block;
+}
+
+.pe-muted {
+    opacity: 0.85;
+}
+
+.pe-row-download {
+    color: var(--primary-color);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.pe-row:hover .pe-row-download,
+.pe-row:focus-visible .pe-row-download {
+    opacity: 1;
+}
+
+.pe-empty {
+    padding: 2.25rem 1rem;
+    text-align: center;
+    font-size: 0.88rem;
+    color: var(--text-light);
+}
+
+/* Status bar */
+.pe-statusbar {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.4rem 0.9rem;
+    font-size: 0.76rem;
+    color: var(--text-light);
+    background: var(--pe-chrome);
+    border-top: 1px solid var(--border-color);
+}
+
+/* Sit full-width inside the two-column module grid on desktop */
+@media (min-width: 992px) {
+    .module-content > .project-explorer {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 768px) {
+    .pe-body {
+        grid-template-columns: 1fr;
+        max-height: none;
+    }
+
+    .pe-nav-pane {
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+        max-height: 180px;
+    }
+
+    .pe-content-pane {
+        max-height: 360px;
+    }
+
+    .pe-list-header,
+    .pe-row {
+        grid-template-columns: minmax(0, 1fr) 90px;
+    }
+
+    .pe-col-type {
+        display: none;
+    }
+
+    .pe-search {
+        flex: 1 1 100%;
+    }
+
+    .pe-row-download {
+        opacity: 1;
+    }
+}

@@ -5,13 +5,17 @@ import { URL } from 'url';
 import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
+import { fileURLToPath } from 'url';
+
+// Resolve paths relative to this config file (not process.cwd()) so builds work from any directory
+const CONFIG_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 // Load .env variables so they are available in vite.config.js
 dotenv.config();
 
 const getAssignmentFiles = () => {
   try {
-    const dir = path.resolve(process.cwd(), 'public/docs/Assignments');
+    const dir = path.resolve(CONFIG_DIR, 'public/docs/Assignments');
     if (!fs.existsSync(dir)) return [];
     return fs.readdirSync(dir)
       .filter(name => !name.startsWith('.'))
@@ -26,16 +30,165 @@ const getAssignmentFiles = () => {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Capstone Projects tree (public/docs/Projects/<Course>/<Module N>/...)
+// Discovered at build/dev time and exposed as globalThis.__PROJECT_TREE__:
+//   { [courseId]: { [moduleId]: FolderNode } }
+//   FolderNode = { type: 'folder', name, segments, fileCount, totalSize, children: Node[] }
+//   FileNode   = { type: 'file', name, segments, size }
+//   LinkNode   = { type: 'link', name, segments, url }   <- from Windows Internet Shortcut (*.url) files
+// Empty folders (no files or links anywhere beneath them) are pruned.
+// ---------------------------------------------------------------------------
+const PROJECTS_DIR = path.resolve(CONFIG_DIR, 'public/docs/Projects');
+const ASSIGNMENTS_DIR = path.resolve(CONFIG_DIR, 'public/docs/Assignments');
+
+const COURSE_FOLDER_MAP = {
+  'power bi': 'powerbi',
+  'powerbi': 'powerbi',
+  'sql': 'sql',
+  'ms access': 'access',
+  'access': 'access',
+  'excel': 'excel',
+  'advanced excel': 'excel'
+};
+
+const IGNORED_FILE_PATTERN = /^(\.|~\$)|^(thumbs\.db|desktop\.ini)$/i;
+const naturalCompare = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+// Parse a Windows Internet Shortcut (.url) file: [InternetShortcut]\nURL=https://...
+const readShortcutUrl = (absFile) => {
+  try {
+    const match = fs.readFileSync(absFile, 'utf8').match(/^\s*URL\s*=\s*(\S+)\s*$/im);
+    const url = match ? match[1] : '';
+    return /^https?:\/\//i.test(url) ? url : '';
+  } catch {
+    return '';
+  }
+};
+
+const buildFolderNode = (absDir, segments) => {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(absDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+
+  const folders = [];
+  const files = [];
+
+  for (const entry of entries) {
+    if (IGNORED_FILE_PATTERN.test(entry.name)) continue;
+    const childAbs = path.join(absDir, entry.name);
+    const childSegments = [...segments, entry.name];
+
+    if (entry.isDirectory()) {
+      const child = buildFolderNode(childAbs, childSegments);
+      if (child) folders.push(child);
+    } else if (entry.isFile()) {
+      if (/\.url$/i.test(entry.name)) {
+        const url = readShortcutUrl(childAbs);
+        if (url) {
+          files.push({ type: 'link', name: entry.name.replace(/\.url$/i, ''), segments: childSegments, url, size: 0 });
+        }
+        continue;
+      }
+      let size = 0;
+      try {
+        size = fs.statSync(childAbs).size;
+      } catch {
+        size = 0;
+      }
+      files.push({ type: 'file', name: entry.name, segments: childSegments, size });
+    }
+  }
+
+  folders.sort((a, b) => naturalCompare(a.name, b.name));
+  files.sort((a, b) => naturalCompare(a.name, b.name));
+
+  const fileCount = files.length + folders.reduce((sum, f) => sum + f.fileCount, 0);
+  if (fileCount === 0) return null;
+
+  const totalSize =
+    files.reduce((sum, f) => sum + f.size, 0) + folders.reduce((sum, f) => sum + f.totalSize, 0);
+
+  return {
+    type: 'folder',
+    name: segments[segments.length - 1] || '',
+    segments,
+    fileCount,
+    totalSize,
+    children: [...folders, ...files]
+  };
+};
+
+const getProjectTree = () => {
+  const tree = {};
+  try {
+    if (!fs.existsSync(PROJECTS_DIR)) return tree;
+
+    for (const courseEntry of fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })) {
+      if (!courseEntry.isDirectory()) continue;
+      const courseId = COURSE_FOLDER_MAP[courseEntry.name.trim().toLowerCase()];
+      if (!courseId) continue;
+
+      const courseAbs = path.join(PROJECTS_DIR, courseEntry.name);
+      for (const moduleEntry of fs.readdirSync(courseAbs, { withFileTypes: true })) {
+        if (!moduleEntry.isDirectory()) continue;
+        const match = moduleEntry.name.match(/module\s*-?\s*(\d+)/i);
+        if (!match) continue;
+
+        const moduleId = `module-${Number(match[1])}`;
+        const node = buildFolderNode(path.join(courseAbs, moduleEntry.name), [courseEntry.name, moduleEntry.name]);
+        if (node) {
+          tree[courseId] = tree[courseId] || {};
+          tree[courseId][moduleId] = node;
+        }
+      }
+    }
+  } catch {
+    return tree;
+  }
+  return tree;
+};
+
+// Restart the dev server when files are added/removed under Assignments or Projects,
+// so the build-time file lists (define) refresh automatically during `npm run dev`.
+const courseFilesWatcher = () => ({
+  name: 'course-files-watcher',
+  configureServer(server) {
+    let restartTimer = null;
+    const watchedRoots = [PROJECTS_DIR, ASSIGNMENTS_DIR].map(p => p.toLowerCase());
+    const handleChange = (changedPath) => {
+      const normalized = path.resolve(changedPath).toLowerCase();
+      if (!watchedRoots.some(root => normalized.startsWith(root))) return;
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
+        server.config.logger.info('[course-files-watcher] Course files changed, restarting dev server...');
+        server.restart();
+      }, 400);
+    };
+    server.watcher.add([PROJECTS_DIR, ASSIGNMENTS_DIR]);
+    ['add', 'unlink', 'addDir', 'unlinkDir'].forEach(evt => server.watcher.on(evt, handleChange));
+    // Editing a .url shortcut changes its target link, so refresh on those edits too
+    server.watcher.on('change', (changedPath) => {
+      if (/\.url$/i.test(changedPath)) handleChange(changedPath);
+    });
+  }
+});
+
 // https://vite.dev/config/
 export default defineConfig({
   define: {
-    'globalThis.__ASSIGNMENT_FILES__': JSON.stringify(getAssignmentFiles())
+    'globalThis.__ASSIGNMENT_FILES__': JSON.stringify(getAssignmentFiles()),
+    'globalThis.__PROJECT_TREE__': JSON.stringify(getProjectTree())
   },
   build: {
     target: 'es2015'
   },
   plugins: [
     react(),
+    courseFilesWatcher(),
     {
       name: 'livekit-api',
       configureServer(server) {

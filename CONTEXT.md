@@ -11,7 +11,7 @@
    - **Module 4 (`module-4`)**: Data Modeling and Optimization
    - **Module 5 (`module-5`)**: Power BI Service & Publishing
    - **Module 6 (`module-6`)**: From Raw Data to Executive Dashboards
-   - Includes downloadable sample project PDFs (`/docs/Historical Sales Report.pdf`, `/docs/Efficiency Report.pdf`), a course demo video (`/videos/powerbi-demo.mp4`), enrolled Module 1 & Module 2 practice assignments (`/docs/Assignments/`), and an interactive **Power BI, Power Query & DAX Shortcuts Guide + 6-Stage Data Model Startup Checklist** (`ShortcutDeck.jsx`).
+   - Includes downloadable sample project PDFs (`/docs/Historical Sales Report.pdf`, `/docs/Efficiency Report.pdf`), a course demo video (`/videos/powerbi-demo.mp4`), enrolled Module 1 & Module 2 practice assignments (`/docs/Assignments/`), capstone project folders per module (`/docs/Projects/Power BI/Module N/...`, browsed via `ProjectExplorer.jsx`), and an interactive **Power BI, Power Query & DAX Shortcuts Guide + 6-Stage Data Model Startup Checklist** (`ShortcutDeck.jsx`).
 2. **SQL for Data Analysis (`sql`)** — Featured on Home page; syllabus & pricing marked *"Coming Soon"* on `/courses` and `/pricing`.
 3. **MS Access Database Development (`access`)** — Featured on Home page; syllabus & pricing marked *"Coming Soon"*.
 4. **Advanced Excel for Business Analysis (`excel`)** — Featured on Home page; syllabus & pricing marked *"Coming Soon"*.
@@ -69,6 +69,7 @@ c:\Code\ELearning\
     ├── public/                          # Static assets served at "/"
     │   ├── docs/                        # Sample Power BI PDF reports & Assignments/
     │   │   └── Assignments/             # Hands-on workbooks & databases (Module 1 & Module 2)
+    │   │   └── Projects/                # Capstone project hierarchy: <Course>/<Module N>/<sub-folders>/files
     │   ├── icons/                       # Certification badges (powerbi-badge.webp)
     │   ├── images/                      # WebP images (light/dark variants) & modules/
     │   ├── videos/                      # Course demo video (powerbi-demo.mp4)
@@ -84,7 +85,7 @@ c:\Code\ELearning\
     │   │   ├── AdminRoute.jsx           # Route guard: checks VITE_ADMIN_EMAILS + Firestore user doc
     │   │   ├── CalendarView.jsx         # Wrapper around react-big-calendar (month/week/day views)
     │   │   ├── ChatWidget.jsx           # Real-time support chat (User widget + Admin fixed sidebar)
-    │   │   ├── Footer.jsx               # Site footer + dynamic package.json version display (v1.2.0)
+    │   │   ├── Footer.jsx               # Site footer + dynamic package.json version display (v1.3.0)
     │   │   ├── GlobalLiveBanner.jsx     # Pulsing top banner alerting subscribed/cohort users of active live classes
     │   │   ├── Header.jsx               # Fixed top navbar, mobile drawer, theme toggle, notifications, profile
     │   │   ├── Layout.jsx               # Shared page shell (Header, GlobalLiveBanner, persistent LiveClass, Outlet, ChatWidget, A11y, Footer)
@@ -92,6 +93,7 @@ c:\Code\ELearning\
     │   │   ├── NotificationDropdown.jsx # Real-time bell dropdown + Web Audio API chime (AudioContext)
     │   │   ├── ParticleBackground.jsx   # Fixed background canvas rendering theme-aware digital rain
     │   │   ├── PaymentModal.jsx         # Checkout modal initiating Stripe redirect
+    │   │   ├── ProjectExplorer.jsx      # Windows Explorer–style capstone project browser (subscribed students only)
     │   │   ├── ProtectedRoute.jsx       # Route guard: verifies auth user + Firestore user doc existence
     │   │   ├── ReviewModal.jsx          # Modal for submitting 1-5 star ratings & private admin reviews
     │   │   ├── ScheduleModal.jsx        # Modal for requesting or scheduling calendar sessions

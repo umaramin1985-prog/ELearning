@@ -21,6 +21,7 @@ An interactive E-Learning and Live Coaching platform for **YYZ Data Matrix Inc**
 - **Flexible Course Subscriptions, Practice Assignments, Shortcuts Guide & Stripe Checkout**:
   - Full Course bundles (`sectionId: 'all'`) and Individual Module (`module-1`..`module-6`) subscriptions across **Self-Paced Video** and **Live Coaching** tiers.
   - **Enrolled Module Assignments & Datasets**: Students enrolled in a course/module (via subscription or cohort) unlock downloadable hands-on assignment workbooks and databases from `elearning-react/public/docs/Assignments` inside Module 1 (*Power Query & Data Cleaning (ETL)*) and Module 2 (*Power Pivot, DAX, and Data Analytics*).
+  - **Capstone Projects Explorer (`ProjectExplorer.jsx`)**: Files placed under `elearning-react/public/docs/Projects/<Course>/<Module N>/...` show inside the matching module as a Windows Explorer–style folder browser, visible only to students subscribed to that module or the full course.
   - **Compiled Power BI Shortcuts & Data Model Checklist (`ShortcutDeck.jsx`)**: Searchable, tabbed text reference on `/courses` featuring 70 curated keyboard shortcuts across Power BI Desktop, Power Query, and DAX with one-click copy, plus a 6-stage Data Model Startup Checklist.
   - Dynamic pricing managed in Firestore and editable in real time from the Admin Control Panel.
 - **Persistent Live Video Classes, Docked Mini-Player & Picture-in-Picture (LiveKit)**:
