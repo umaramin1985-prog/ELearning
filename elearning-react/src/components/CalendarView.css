@@ -20,6 +20,11 @@
     border-color: var(--border-color) !important;
 }
 
+.rbc-month-view .rbc-day-bg:not(.rbc-past-date),
+.rbc-month-view .rbc-date-cell a {
+    cursor: pointer;
+}
+
 .rbc-off-range-bg {
     background: transparent;
 }

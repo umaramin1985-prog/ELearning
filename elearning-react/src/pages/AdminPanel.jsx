@@ -3,7 +3,7 @@ import { db } from '../firebase';
 import { collection, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { getCourses, getSections, saveCourse, saveSection, seedInitialCourses } from '../services/courseService';
 import { getAllSubscriptions, getAllTransactions, createSubscription, deleteSubscription, updateSubscriptionStatus } from '../services/subscriptionService';
-import { getAllSessions, createSession, createClassSession, deleteSession } from '../services/scheduleService';
+import { getAllSessions, createSession, createClassSession, deleteSession, generateRecurringDates, createRecurringSessions, deleteRecurringSeries } from '../services/scheduleService';
 import { getAllClasses, createClass, updateClass, deleteClass, updateClassCompletionStatus } from '../services/classService';
 import { calculateLetterGrade, saveStudentGrade, getAllGrades } from '../services/gradeService';
 import CalendarView from '../components/CalendarView';
@@ -11,11 +11,12 @@ import { useAuth } from '../contexts/AuthContext';
 import './AdminPanel.css';
 import { startLiveSession, endAllActiveSessions } from '../services/liveSessionService';
 import { getRatingsForCourse } from '../services/ratingService';
+import { clearAllFirestoreData } from '../services/adminResetService';
 import StarRating from '../components/StarRating';
 import { useNavigate } from 'react-router-dom';
 
 const AdminPanel = () => {
-    const { user: currentUser } = useAuth();
+    const { user: currentUser, logout } = useAuth();
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState('users'); // users, pricing, subscriptions, calendar, messages, live-classes, reviews
     const [loading, setLoading] = useState(true);
@@ -41,11 +42,32 @@ const AdminPanel = () => {
     const [userToDelete, setUserToDelete] = useState(null);
     const [newSubscriptionData, setNewSubscriptionData] = useState({ userId: '', courseId: 'powerbi', sectionId: 'all', type: 'video', amount: 0 });
 
+    const toLocalDateInput = (d) => {
+        const dt = d instanceof Date ? d : new Date(d || Date.now());
+        const yyyy = dt.getFullYear();
+        const mm = String(dt.getMonth() + 1).padStart(2, '0');
+        const dd = String(dt.getDate()).padStart(2, '0');
+        return `${yyyy}-${mm}-${dd}`;
+    };
+
     // Calendar states
     const [sessions, setSessions] = useState([]);
     const [showScheduleModal, setShowScheduleModal] = useState(false);
     const [selectedSlot, setSelectedSlot] = useState(null);
-    const [newSessionData, setNewSessionData] = useState({ targetType: 'class', classId: '', userId: '', courseId: '', sectionId: '', title: '', startTime: '09:00', endTime: '10:00' });
+    const [newSessionData, setNewSessionData] = useState({
+        targetType: 'class',
+        classId: '',
+        userId: '',
+        courseId: '',
+        sectionId: '',
+        title: '',
+        date: toLocalDateInput(new Date()),
+        startTime: '09:00',
+        endTime: '10:00',
+        recurrence: 'none',
+        occurrences: 4,
+        weekdays: [new Date().getDay()]
+    });
     const [selectedSession, setSelectedSession] = useState(null);
     const [messages, setMessages] = useState([]);
 
@@ -78,6 +100,11 @@ const AdminPanel = () => {
 
     // Reviews
     const [reviews, setReviews] = useState([]);
+
+    // TEMPORARY: Full DB reset modal state
+    const [showResetDbModal, setShowResetDbModal] = useState(false);
+    const [resetConfirmText, setResetConfirmText] = useState('');
+    const [isResettingDb, setIsResettingDb] = useState(false);
 
     useEffect(() => {
         const fetchLiveClassSections = async () => {
@@ -237,12 +264,12 @@ const AdminPanel = () => {
         }));
         setSessions(formattedSessions);
         
-        // Also ensure we have users and classes for the dropdown
-        if (users.length === 0) await fetchUsers();
-        if (classesList.length === 0) {
-            const cls = await getAllClasses();
-            setClassesList(cls);
-        }
+        // Always keep users and classes fresh for the schedule dropdowns
+        const [cls] = await Promise.all([
+            getAllClasses(),
+            users.length === 0 ? fetchUsers() : Promise.resolve()
+        ]);
+        setClassesList(cls);
     };
 
     const fetchClassesData = async () => {
@@ -402,13 +429,39 @@ const AdminPanel = () => {
         if (slotInfo.start < now) {
             return;
         }
+        const clickedDate = toLocalDateInput(slotInfo.start);
+        const startHH = String(slotInfo.start.getHours()).padStart(2, '0');
+        const startMM = String(slotInfo.start.getMinutes()).padStart(2, '0');
+        const hasSpecificTime = slotInfo.action === 'select' && (slotInfo.start.getHours() !== 0 || slotInfo.start.getMinutes() !== 0);
         setSelectedSlot(slotInfo);
+        setNewSessionData(prev => ({
+            ...prev,
+            date: clickedDate,
+            weekdays: [slotInfo.start.getDay()],
+            startTime: hasSpecificTime ? `${startHH}:${startMM}` : prev.startTime
+        }));
+        setShowScheduleModal(true);
+    };
+
+    const handleOpenQuickSchedule = () => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        setSelectedSlot({ start: today, end: today });
+        setNewSessionData(prev => ({
+            ...prev,
+            date: toLocalDateInput(today),
+            weekdays: [today.getDay()]
+        }));
         setShowScheduleModal(true);
     };
 
     const handleScheduleSession = async () => {
-        if (!newSessionData.title) {
+        if (!newSessionData.title.trim()) {
             alert('Please enter a session title.');
+            return;
+        }
+        if (!newSessionData.date) {
+            alert('Please select a session date.');
             return;
         }
         if (newSessionData.targetType === 'class' && !newSessionData.classId) {
@@ -420,31 +473,66 @@ const AdminPanel = () => {
             return;
         }
 
-        const sessionStartDate = new Date(selectedSlot.start);
-        const [startH, startM] = newSessionData.startTime.split(':');
-        sessionStartDate.setHours(parseInt(startH, 10), parseInt(startM, 10), 0, 0);
+        const [startH, startM] = newSessionData.startTime.split(':').map(Number);
+        const [endH, endM] = newSessionData.endTime.split(':').map(Number);
 
-        const sessionEndDate = new Date(selectedSlot.start);
-        const [endH, endM] = newSessionData.endTime.split(':');
-        sessionEndDate.setHours(parseInt(endH, 10), parseInt(endM, 10), 0, 0);
+        const buildPair = (dateStr) => {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            return {
+                start: new Date(y, m - 1, d, startH, startM, 0, 0),
+                end: new Date(y, m - 1, d, endH, endM, 0, 0)
+            };
+        };
 
-        if (sessionEndDate <= sessionStartDate) {
+        const dateStrings = generateRecurringDates(
+            newSessionData.date,
+            newSessionData.recurrence,
+            newSessionData.occurrences,
+            newSessionData.weekdays
+        );
+
+        if (dateStrings.length === 0) {
+            alert('No valid dates generated for this schedule.');
+            return;
+        }
+
+        const occurrences = dateStrings.map(buildPair);
+        if (occurrences[0].end <= occurrences[0].start) {
             alert('End time must be after start time.');
             return;
         }
 
         try {
+            let targetClass = null;
             if (newSessionData.targetType === 'class') {
-                const targetClass = classesList.find(c => c.id === newSessionData.classId);
+                targetClass = classesList.find(c => c.id === newSessionData.classId);
                 if (!targetClass) {
                     alert('Selected class not found.');
                     return;
                 }
+                if (!Array.isArray(targetClass.studentIds) || targetClass.studentIds.length === 0) {
+                    alert('This class has no students enrolled yet. Please add at least one student to the class before scheduling.');
+                    return;
+                }
+            }
+
+            if (occurrences.length > 1) {
+                await createRecurringSessions({
+                    targetType: newSessionData.targetType,
+                    userId: newSessionData.userId,
+                    classObj: targetClass,
+                    courseId: newSessionData.courseId || selectedCourse,
+                    sectionId: newSessionData.sectionId || 'all',
+                    title: newSessionData.title.trim(),
+                    occurrences,
+                    meetingLink: 'mock_zoom_link'
+                });
+            } else if (newSessionData.targetType === 'class') {
                 await createClassSession(
                     targetClass,
-                    newSessionData.title,
-                    sessionStartDate,
-                    sessionEndDate,
+                    newSessionData.title.trim(),
+                    occurrences[0].start,
+                    occurrences[0].end,
                     'mock_zoom_link'
                 );
             } else {
@@ -452,19 +540,37 @@ const AdminPanel = () => {
                     newSessionData.userId,
                     newSessionData.courseId || selectedCourse,
                     newSessionData.sectionId || 'all',
-                    newSessionData.title,
-                    sessionStartDate,
-                    sessionEndDate,
+                    newSessionData.title.trim(),
+                    occurrences[0].start,
+                    occurrences[0].end,
                     'mock_zoom_link'
                 );
             }
+
             setShowScheduleModal(false);
-            setNewSessionData({ targetType: 'class', classId: '', userId: '', courseId: '', sectionId: '', title: '', startTime: '09:00', endTime: '10:00' });
+            setNewSessionData({
+                targetType: 'class',
+                classId: '',
+                userId: '',
+                courseId: '',
+                sectionId: '',
+                title: '',
+                date: toLocalDateInput(new Date()),
+                startTime: '09:00',
+                endTime: '10:00',
+                recurrence: 'none',
+                occurrences: 4,
+                weekdays: [new Date().getDay()]
+            });
             await fetchSessionsData();
-            alert('Session scheduled successfully!');
+            alert(
+                occurrences.length > 1
+                    ? `${occurrences.length} recurring sessions scheduled successfully!`
+                    : 'Session scheduled successfully!'
+            );
         } catch (error) {
             console.error(error);
-            alert('Failed to schedule session.');
+            alert('Failed to schedule session: ' + (error.message || 'Unknown error'));
         }
     };
 
@@ -653,6 +759,20 @@ const AdminPanel = () => {
         }
     };
 
+    const handleDeleteSeries = async () => {
+        if (!selectedSession?.recurrenceGroupId) return;
+        if (!window.confirm('Delete every occurrence in this recurring series?')) return;
+        try {
+            await deleteRecurringSeries(selectedSession.recurrenceGroupId);
+            setSessions(sessions.filter(s => s.recurrenceGroupId !== selectedSession.recurrenceGroupId));
+            setSelectedSession(null);
+            alert('Recurring series deleted successfully.');
+        } catch (error) {
+            console.error(error);
+            alert('Failed to delete series: ' + error.message);
+        }
+    };
+
     const handleStartLiveClass = async (e) => {
         e.preventDefault();
         if (!newLiveClassCourseId || !newLiveClassSectionId || !newLiveClassTitle) {
@@ -694,14 +814,71 @@ const AdminPanel = () => {
         }
     };
 
+    const handleClearAllDatabase = async () => {
+        if (resetConfirmText.trim() !== 'DELETE ALL' || isResettingDb) return;
+        setIsResettingDb(true);
+        try {
+            const { deletedCount, blockedCollections, usersCleared } = await clearAllFirestoreData(currentUser?.uid);
+            setShowResetDbModal(false);
+            setResetConfirmText('');
+
+            if (blockedCollections.length > 0) {
+                const blockedNames = blockedCollections.map((b) => b.name).join(', ');
+                alert(
+                    `Deleted ${deletedCount} documents, but Firestore Security Rules blocked: ${blockedNames}.\n\n` +
+                    `Update Firestore Rules in Firebase Console to allow admin delete on those collections (or run firebase firestore:delete).`
+                );
+                if (usersCleared) {
+                    await logout();
+                    navigate('/signin');
+                } else {
+                    await fetchData();
+                }
+                return;
+            }
+
+            alert(`Database cleared (${deletedCount} documents deleted). You will now be signed out.`);
+            await logout();
+            navigate('/signin');
+        } catch (err) {
+            console.error('Error clearing database:', err);
+            alert('Failed to clear database: ' + (err.message || 'Unknown error'));
+        } finally {
+            setIsResettingDb(false);
+        }
+    };
+
     const totalRevenue = transactions.reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
 
     return (
         <section className="admin-section">
             <div className="container admin-container">
-                <div className="admin-header">
-                    <h1>Admin Control Panel</h1>
-                    <p>Manage users, pricing, and subscriptions.</p>
+                <div className="admin-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                    <div>
+                        <h1>Admin Control Panel</h1>
+                        <p>Manage users, pricing, and subscriptions.</p>
+                    </div>
+                    <button
+                        type="button"
+                        className="btn"
+                        style={{
+                            background: 'rgba(239, 68, 68, 0.12)',
+                            color: '#ef4444',
+                            border: '1px solid rgba(239, 68, 68, 0.45)',
+                            padding: '0.6rem 1.05rem',
+                            fontWeight: 700,
+                            fontSize: '0.88rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.45rem'
+                        }}
+                        onClick={() => {
+                            setResetConfirmText('');
+                            setShowResetDbModal(true);
+                        }}
+                    >
+                        <i className="fas fa-trash-alt"></i> Temp: Clear All DB
+                    </button>
                 </div>
 
                 <div className="admin-tabs-grouped">
@@ -1510,8 +1687,20 @@ const AdminPanel = () => {
 
                         {activeTab === 'calendar' && (
                             <div className="admin-calendar-container">
-                                <h2>Master Schedule</h2>
-                                <p>Click and drag on the calendar to schedule a new live session for a class or an individual student.</p>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.75rem' }}>
+                                    <div>
+                                        <h2 style={{ margin: 0 }}>Master Schedule</h2>
+                                        <p style={{ margin: '0.25rem 0 0 0' }}>Click any future date on the calendar or use the Schedule button to create a live session for a class or student.</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="admin-action-btn"
+                                        onClick={handleOpenQuickSchedule}
+                                    >
+                                        <i className="fa-solid fa-calendar-plus" style={{ marginRight: '0.45rem' }}></i>
+                                        + Schedule Session
+                                    </button>
+                                </div>
                                 <CalendarView 
                                     events={sessions} 
                                     isAdmin={true} 
@@ -1537,8 +1726,11 @@ const AdminPanel = () => {
                                                 )}
                                                 {selectedSession.start.toLocaleString()} - {selectedSession.end.toLocaleString()}
                                             </p>
-                                            <div className="form-row mt-2" style={{gap: '1rem', display: 'flex', justifyContent: 'center'}}>
-                                                <button className="admin-action-btn" onClick={handleDeleteSession} style={{background: '#ef4444'}}>Delete Session</button>
+                                            <div className="form-row mt-2" style={{gap: '0.75rem', display: 'flex', justifyContent: 'center', flexWrap: 'wrap'}}>
+                                                <button className="admin-action-btn" onClick={handleDeleteSession} style={{background: '#ef4444'}}>Delete This Session</button>
+                                                {selectedSession.recurrenceGroupId && (
+                                                    <button className="admin-action-btn" onClick={handleDeleteSeries} style={{background: '#b91c1c'}}>Delete Entire Series</button>
+                                                )}
                                                 <button className="admin-action-btn" onClick={() => setSelectedSession(null)} style={{background: 'gray'}}>Close</button>
                                             </div>
                                         </div>
@@ -1550,7 +1742,9 @@ const AdminPanel = () => {
                                         <div className="payment-modal-content">
                                             <button className="payment-modal-close" onClick={() => setShowScheduleModal(false)}>&times;</button>
                                             <h2>Schedule Session</h2>
-                                            <p>{selectedSlot?.start.toLocaleString()} to {selectedSlot?.end.toLocaleString()}</p>
+                                            <p style={{ color: 'var(--text-light)', fontSize: '0.9rem', marginBottom: '1rem' }}>
+                                                {newSessionData.date || toLocalDateInput(selectedSlot?.start)} &bull; {newSessionData.startTime} to {newSessionData.endTime}
+                                            </p>
                                             
                                             <div className="form-group" style={{ marginBottom: '1rem' }}>
                                                 <label>Schedule For</label>
@@ -1617,6 +1811,11 @@ const AdminPanel = () => {
                                                             </option>
                                                         ))}
                                                     </select>
+                                                    {classesList.length === 0 && (
+                                                        <p style={{ margin: '0.45rem 0 0 0', fontSize: '0.82rem', color: 'var(--accent-color)' }}>
+                                                            No classes found. Create a class in <strong>Students &amp; Cohorts → Classes</strong> or switch to <strong>Single Student</strong>.
+                                                        </p>
+                                                    )}
                                                 </div>
                                             ) : (
                                                 <div className="form-group">
@@ -1624,9 +1823,117 @@ const AdminPanel = () => {
                                                     <select style={{width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)'}} value={newSessionData.userId} onChange={e => setNewSessionData({...newSessionData, userId: e.target.value})}>
                                                         <option value="">-- Select User --</option>
                                                         {users.filter(u => !u.isAdmin).map(u => (
-                                                            <option key={u.id} value={u.id}>{u.email}</option>
+                                                            <option key={u.id} value={u.id}>{u.displayName ? `${u.displayName} (${u.email})` : u.email}</option>
                                                         ))}
                                                     </select>
+                                                </div>
+                                            )}
+
+                                            <div className="form-row" style={{ display: 'flex', gap: '1rem' }}>
+                                                <div className="form-group" style={{ flex: 1 }}>
+                                                    <label>Start Date</label>
+                                                    <input
+                                                        type="date"
+                                                        min={toLocalDateInput(new Date())}
+                                                        value={newSessionData.date}
+                                                        onChange={e => {
+                                                            const val = e.target.value;
+                                                            const [y, m, d] = val ? val.split('-').map(Number) : [];
+                                                            const dayIdx = y ? new Date(y, m - 1, d).getDay() : null;
+                                                            setNewSessionData(prev => ({
+                                                                ...prev,
+                                                                date: val,
+                                                                weekdays: prev.weekdays.length <= 1 && dayIdx !== null ? [dayIdx] : prev.weekdays
+                                                            }));
+                                                        }}
+                                                        style={{ width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                    />
+                                                </div>
+                                                <div className="form-group" style={{ flex: 1 }}>
+                                                    <label>Repeat</label>
+                                                    <select
+                                                        value={newSessionData.recurrence}
+                                                        onChange={e => setNewSessionData({ ...newSessionData, recurrence: e.target.value })}
+                                                        style={{ width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                    >
+                                                        <option value="none">Does not repeat</option>
+                                                        <option value="daily">Daily</option>
+                                                        <option value="weekly">Weekly</option>
+                                                        <option value="biweekly">Every 2 Weeks</option>
+                                                        <option value="monthly">Monthly</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+
+                                            {newSessionData.recurrence !== 'none' && (
+                                                <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
+                                                    <div className="form-group" style={{ marginBottom: newSessionData.recurrence === 'weekly' ? '0.75rem' : '0.5rem' }}>
+                                                        <label>Number of Sessions</label>
+                                                        <input
+                                                            type="number"
+                                                            min="2"
+                                                            max="52"
+                                                            value={newSessionData.occurrences}
+                                                            onChange={e => setNewSessionData({ ...newSessionData, occurrences: Math.min(52, Math.max(2, Number(e.target.value) || 2)) })}
+                                                            style={{ width: '100%', padding: '0.65rem 0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                        />
+                                                    </div>
+
+                                                    {newSessionData.recurrence === 'weekly' && (
+                                                        <div className="form-group" style={{ marginBottom: '0.65rem' }}>
+                                                            <label style={{ display: 'block', marginBottom: '0.4rem' }}>Repeat On Days</label>
+                                                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                                                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dayLabel, dayIdx) => {
+                                                                    const selected = newSessionData.weekdays.includes(dayIdx);
+                                                                    return (
+                                                                        <button
+                                                                            key={dayLabel}
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                setNewSessionData(prev => {
+                                                                                    const exists = prev.weekdays.includes(dayIdx);
+                                                                                    const next = exists
+                                                                                        ? prev.weekdays.filter(d => d !== dayIdx)
+                                                                                        : [...prev.weekdays, dayIdx].sort((a, b) => a - b);
+                                                                                    return { ...prev, weekdays: next.length > 0 ? next : [dayIdx] };
+                                                                                });
+                                                                            }}
+                                                                            style={{
+                                                                                padding: '0.35rem 0.65rem',
+                                                                                borderRadius: '6px',
+                                                                                border: '1px solid var(--border-color)',
+                                                                                background: selected ? 'var(--primary-color)' : 'var(--bg-main)',
+                                                                                color: selected ? '#fff' : 'var(--text-main)',
+                                                                                fontSize: '0.8rem',
+                                                                                fontWeight: 600,
+                                                                                cursor: 'pointer'
+                                                                            }}
+                                                                        >
+                                                                            {dayLabel}
+                                                                        </button>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    {(() => {
+                                                        const previewDates = generateRecurringDates(
+                                                            newSessionData.date,
+                                                            newSessionData.recurrence,
+                                                            newSessionData.occurrences,
+                                                            newSessionData.weekdays
+                                                        );
+                                                        const shown = previewDates.slice(0, 6).map(d => {
+                                                            const [y, m, dd] = d.split('-').map(Number);
+                                                            return new Date(y, m - 1, dd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                                                        });
+                                                        return (
+                                                            <div style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
+                                                                Will schedule <strong>{previewDates.length}</strong> sessions: {shown.join(', ')}{previewDates.length > 6 ? `, +${previewDates.length - 6} more` : ''}
+                                                            </div>
+                                                        );
+                                                    })()}
                                                 </div>
                                             )}
 
@@ -1878,6 +2185,77 @@ const AdminPanel = () => {
                     </div>
                 )}
             </div>
+
+            {showResetDbModal && (
+                <div className="payment-modal-overlay" onClick={() => !isResettingDb && setShowResetDbModal(false)}>
+                    <div
+                        className="payment-modal-content"
+                        style={{ maxWidth: '480px', border: '1px solid rgba(239, 68, 68, 0.45)' }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <button
+                            type="button"
+                            className="payment-modal-close"
+                            disabled={isResettingDb}
+                            onClick={() => setShowResetDbModal(false)}
+                        >
+                            &times;
+                        </button>
+                        <h2 style={{ marginTop: 0, color: '#ef4444', display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                            <i className="fas fa-exclamation-triangle"></i> Clear Entire Database
+                        </h2>
+                        <p style={{ color: 'var(--text-main)', fontSize: '0.95rem', lineHeight: 1.55 }}>
+                            This temporary admin tool permanently deletes <strong>all documents</strong> from Firestore:
+                            users, courses &amp; sections, classes, subscriptions, transactions, calendar sessions,
+                            live classes, chats &amp; messages, notifications, reviews, and form submissions.
+                        </p>
+                        <p style={{ color: 'var(--text-light)', fontSize: '0.86rem', marginBottom: '1rem' }}>
+                            You will be signed out once complete. Type <strong>DELETE ALL</strong> below to confirm:
+                        </p>
+                        <input
+                            type="text"
+                            value={resetConfirmText}
+                            onChange={(e) => setResetConfirmText(e.target.value)}
+                            placeholder="Type DELETE ALL"
+                            disabled={isResettingDb}
+                            style={{
+                                width: '100%',
+                                padding: '0.7rem 0.9rem',
+                                borderRadius: '8px',
+                                border: '1px solid var(--border-color)',
+                                background: 'var(--bg-main)',
+                                color: 'var(--text-main)',
+                                marginBottom: '1.25rem',
+                                fontWeight: 600
+                            }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <button
+                                type="button"
+                                className="btn btn-secondary"
+                                disabled={isResettingDb}
+                                onClick={() => setShowResetDbModal(false)}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="btn"
+                                disabled={resetConfirmText.trim() !== 'DELETE ALL' || isResettingDb}
+                                onClick={handleClearAllDatabase}
+                                style={{
+                                    background: '#ef4444',
+                                    color: '#fff',
+                                    opacity: resetConfirmText.trim() !== 'DELETE ALL' || isResettingDb ? 0.5 : 1,
+                                    cursor: resetConfirmText.trim() !== 'DELETE ALL' || isResettingDb ? 'not-allowed' : 'pointer'
+                                }}
+                            >
+                                {isResettingDb ? 'Clearing Database...' : 'Permanently Clear All Data'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </section>
     );
 };

@@ -42,8 +42,19 @@ const SignUp = () => {
                 navigate('/courses');
             }
         } catch (err) {
-            setError('Failed to sign up with Google.');
-            console.error(err);
+            const code = err?.code || '';
+            if (code === 'auth/popup-closed-by-user') {
+                setError('Google sign-up popup was closed before completing.');
+            } else if (code === 'auth/popup-blocked') {
+                setError('Sign-up popup was blocked by your browser. Please allow popups and try again.');
+            } else if (code === 'auth/unauthorized-domain') {
+                setError(`Domain "${window.location.hostname}" is not listed under Firebase Auth → Settings → Authorized domains.`);
+            } else if (code === 'permission-denied') {
+                setError('Google sign-up succeeded, but Firestore blocked user profile creation (check Firestore Rules).');
+            } else {
+                setError(`Failed to sign up with Google${code ? ` (${code})` : err?.message ? `: ${err.message}` : '.'}`);
+            }
+            console.error('Google Sign-Up Error:', err);
         }
         setLoading(false);
     }

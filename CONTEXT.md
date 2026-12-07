@@ -85,7 +85,7 @@ c:\Code\ELearning\
     │   │   ├── AdminRoute.jsx           # Route guard: checks VITE_ADMIN_EMAILS + Firestore user doc
     │   │   ├── CalendarView.jsx         # Wrapper around react-big-calendar (month/week/day views)
     │   │   ├── ChatWidget.jsx           # Real-time support chat (User widget + Admin fixed sidebar)
-    │   │   ├── Footer.jsx               # Site footer + dynamic package.json version display (v1.3.0)
+    │   │   ├── Footer.jsx               # Site footer + dynamic package.json version display (v1.3.1)
     │   │   ├── GlobalLiveBanner.jsx     # Pulsing top banner alerting subscribed/cohort users of active live classes
     │   │   ├── Header.jsx               # Fixed top navbar, mobile drawer, theme toggle, notifications, profile
     │   │   ├── Layout.jsx               # Shared page shell (Header, GlobalLiveBanner, persistent LiveClass, Outlet, ChatWidget, A11y, Footer)

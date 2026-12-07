@@ -43,6 +43,8 @@ const CalendarView = ({ events, onSelectEvent, onSelectSlot }) => {
                 style={{ height: 600 }}
                 onSelectEvent={onSelectEvent}
                 onSelectSlot={onSelectSlot}
+                onDrillDown={onSelectSlot ? (date) => onSelectSlot({ start: date, end: date, slots: [date], action: 'click' }) : undefined}
+                longPressThreshold={10}
                 selectable={!!onSelectSlot}
                 views={['month', 'week', 'day']}
                 defaultView="month"
