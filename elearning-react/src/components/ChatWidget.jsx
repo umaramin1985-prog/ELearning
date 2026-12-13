@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { subscribeToChat, sendMessage, markChatReadByUser, markChatReadByAdmin, subscribeToActiveChats } from '../services/chatService';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 
 const ChatWidget = () => {
@@ -14,6 +14,8 @@ const ChatWidget = () => {
     const [messages, setMessages] = useState([]);
     const [inputValue, setInputValue] = useState('');
     const messagesEndRef = useRef(null);
+    const isOpenRef = useRef(isOpen);
+    isOpenRef.current = isOpen;
     const [unread, setUnread] = useState(false);
     
     // Admin states
@@ -24,20 +26,21 @@ const ChatWidget = () => {
     // Hide for unauthenticated users
     const shouldHide = !user;
 
-    // Fetch all users for admin
+    // Subscribe to all users for admin in real time
     useEffect(() => {
         if (!isAdmin) return;
-        const fetchAllUsers = async () => {
-            const usersCol = collection(db, 'users');
-            const snap = await getDocs(usersCol);
-            const adminEmails = import.meta.env.VITE_ADMIN_EMAILS ? import.meta.env.VITE_ADMIN_EMAILS.split(',').map(e => e.trim().toLowerCase()) : [];
-            const list = snap.docs.map(doc => ({id: doc.id, ...doc.data()}))
-                .filter(u => !(u.email && adminEmails.includes(u.email.toLowerCase())));
-            
-            list.sort((a, b) => (a.displayName || a.email || a.id).localeCompare(b.displayName || b.email || b.id));
-            setAllUsers(list);
-        };
-        fetchAllUsers();
+        const adminList = import.meta.env.VITE_ADMIN_EMAILS ? import.meta.env.VITE_ADMIN_EMAILS.split(',').map(e => e.trim().toLowerCase()) : [];
+        const unsubscribe = onSnapshot(
+            collection(db, 'users'),
+            (snap) => {
+                const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+                    .filter(u => !(u.email && adminList.includes(u.email.toLowerCase())));
+                list.sort((a, b) => (a.displayName || a.email || a.id).localeCompare(b.displayName || b.email || b.id));
+                setAllUsers(list);
+            },
+            (err) => console.error('Error listening to users in ChatWidget:', err)
+        );
+        return () => unsubscribe();
     }, [isAdmin]);
 
     // Subscribe to active chats for admin
@@ -58,7 +61,7 @@ const ChatWidget = () => {
         const unsubscribe = subscribeToChat(activeChatId, (fetchedMessages) => {
             setMessages(fetchedMessages);
             if (!isAdmin) {
-                if (!isOpen && fetchedMessages.length > 0) {
+                if (!isOpenRef.current && fetchedMessages.length > 0) {
                     const lastMsg = fetchedMessages[fetchedMessages.length - 1];
                     if (lastMsg.isAdmin) {
                         setUnread(true);
@@ -67,7 +70,7 @@ const ChatWidget = () => {
             }
         });
         return () => unsubscribe();
-    }, [activeChatId, isOpen, isAdmin]);
+    }, [activeChatId, isAdmin]);
 
     useEffect(() => {
         if (messagesEndRef.current && ((isAdmin && selectedUser && isOpen) || (!isAdmin && isOpen))) {

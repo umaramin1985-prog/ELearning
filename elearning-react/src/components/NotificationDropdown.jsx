@@ -4,7 +4,6 @@ import { collection, query, where, onSnapshot, doc, updateDoc, writeBatch } from
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { subscribeToActiveSessions } from '../services/liveSessionService';
-import { getUserSubscriptions } from '../services/subscriptionService';
 import './NotificationDropdown.css';
 
 const NotificationDropdown = () => {
@@ -76,16 +75,14 @@ const NotificationDropdown = () => {
 
         document.addEventListener('mousedown', handleClickOutside);
         
-        // Live session data
-        const fetchSubscriptions = async () => {
-            try {
-                const subs = await getUserSubscriptions(user.uid);
-                setUserSubscriptions(subs);
-            } catch (error) {
-                console.error("Error fetching subscriptions:", error);
-            }
-        };
-        fetchSubscriptions();
+        // Live session data & real-time subscription updates
+        const unsubSubs = onSnapshot(
+            query(collection(db, 'subscriptions'), where('userId', '==', user.uid)),
+            (snap) => {
+                setUserSubscriptions(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+            },
+            (error) => console.error("Error listening to subscriptions:", error)
+        );
 
         const unsubscribeLive = subscribeToActiveSessions((sessions) => {
             setLiveSessions(sessions);
@@ -94,6 +91,7 @@ const NotificationDropdown = () => {
         return () => {
             unsubUser();
             if (unsubAdmin) unsubAdmin();
+            unsubSubs();
             unsubscribeLive();
             document.removeEventListener('mousedown', handleClickOutside);
         };

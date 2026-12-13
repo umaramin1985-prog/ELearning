@@ -1,13 +1,17 @@
 import Stripe from 'stripe';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+  if (!stripeSecretKey) {
+    return res.status(500).json({ error: 'Server misconfigured: missing STRIPE_SECRET_KEY.' });
+  }
+
   try {
+    const stripe = new Stripe(stripeSecretKey);
     const { amount, title, courseId, sectionId, type, userId } = req.body;
     
     if (!amount || !title || !courseId || !sectionId || !type || !userId) {
@@ -32,7 +36,7 @@ export default async function handler(req, res) {
         },
       ],
       mode: 'payment',
-      success_url: `${req.headers.origin || 'http://localhost:5173'}/courses?payment=success&courseId=${encodeURIComponent(courseId)}&sectionId=${encodeURIComponent(sectionId)}&type=${encodeURIComponent(type)}&amount=${encodeURIComponent(amount)}`,
+      success_url: `${req.headers.origin || 'http://localhost:5173'}/courses?payment=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${req.headers.origin || 'http://localhost:5173'}/courses?payment=cancel`,
       metadata: {
         courseId,

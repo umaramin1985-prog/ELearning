@@ -366,6 +366,16 @@ h4 {
     gap: 1rem;
 }
 
+.header-actions .start-learning-nav-btn {
+    display: none;
+}
+
+@media (min-width: 992px) {
+    .header-actions .start-learning-nav-btn {
+        display: inline-block;
+    }
+}
+
 .theme-toggle {
     background: none;
     border: none;

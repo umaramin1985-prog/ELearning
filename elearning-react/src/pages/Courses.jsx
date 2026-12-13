@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import SEO from '../components/SEO';
 import { useAuth } from '../contexts/AuthContext';
@@ -10,7 +10,7 @@ import { getUserClasses } from '../services/classService';
 import { getUserGrades, calculateLetterGrade } from '../services/gradeService';
 import CalendarView from '../components/CalendarView';
 import ScheduleModal from '../components/ScheduleModal';
-import { getRatingsForCourse } from '../services/ratingService';
+import { getRatingsForCourse, getUserRating } from '../services/ratingService';
 import StarRating from '../components/StarRating';
 import ReviewModal from '../components/ReviewModal';
 import ShortcutDeck from '../components/ShortcutDeck';
@@ -76,15 +76,17 @@ const Courses = () => {
     const [activeTab, setActiveTab] = useState('powerbi');
     const location = useLocation();
 
-    useEffect(() => {
-        const hash = location.hash.replace('#', '');
-        if (['powerbi', 'sql', 'access', 'excel', 'myschedule', 'mygrades'].includes(hash)) {
-            setActiveTab(hash);
-        }
-    }, [location.hash]);
-
     const adminEmails = import.meta.env.VITE_ADMIN_EMAILS ? import.meta.env.VITE_ADMIN_EMAILS.split(',').map(e => e.trim().toLowerCase()) : [];
     const isAdmin = user && adminEmails.includes(user.email?.toLowerCase());
+
+    useEffect(() => {
+        const hash = location.hash.replace('#', '');
+        if (['powerbi', 'sql', 'access', 'excel'].includes(hash)) {
+            setActiveTab(hash);
+        } else if (['myschedule', 'mygrades'].includes(hash) && user && !isAdmin) {
+            setActiveTab(hash);
+        }
+    }, [location.hash, user, isAdmin]);
 
     // State for Dynamic Data
     const [courses, setCourses] = useState({});
@@ -101,6 +103,9 @@ const Courses = () => {
     const [selectedUserSession, setSelectedUserSession] = useState(null);
     const [certificateData, setCertificateData] = useState(null);
     const [expandedModules, setExpandedModules] = useState({});
+    const processedStripeSessionRef = useRef(null);
+    const sectionsRef = useRef([]);
+    sectionsRef.current = sections;
     const toggleModule = (moduleId) => {
         setExpandedModules(prev => ({ ...prev, [moduleId]: !prev[moduleId] }));
     };
@@ -225,52 +230,77 @@ const Courses = () => {
         const paymentStatus = urlParams.get('payment');
         
         if (paymentStatus === 'success') {
-            const courseId = urlParams.get('courseId');
-            const sectionId = urlParams.get('sectionId');
-            const type = urlParams.get('type');
-            const amount = parseFloat(urlParams.get('amount'));
-
-            if (courseId && sectionId && type && !isNaN(amount)) {
-                // Clear URL params to prevent duplicate submissions on refresh
+            const sessionId = urlParams.get('session_id');
+            if (!sessionId) {
                 window.history.replaceState(null, '', window.location.pathname + window.location.hash);
-                
-                // create subscription
-                createSubscription(
-                    user.uid,
-                    courseId,
-                    sectionId,
-                    type,
-                    amount,
-                    'stripe'
-                ).then(() => {
-                    // refresh subscriptions
-                    getUserSubscriptions(user.uid).then(subs => setUserSubscriptions(subs));
-                    alert(`Successfully subscribed to the course!`);
-                    
-                    if (type === 'video' && sectionId !== 'all') {
-                        const section = sections.find(s => s.id === sectionId);
+                alert("Missing payment verification session. Please contact support if you were charged.");
+                return;
+            }
+            if (processedStripeSessionRef.current === sessionId || sessionStorage.getItem(`processed_stripe_${sessionId}`)) {
+                window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+                return;
+            }
+            processedStripeSessionRef.current = sessionId;
+
+            (async () => {
+                try {
+                    const res = await fetch(`/api/verify-checkout-session?sessionId=${encodeURIComponent(sessionId)}`);
+                    const verified = await res.json();
+                    if (!res.ok || !verified.paid || !verified.courseId || !verified.sectionId || !verified.type) {
+                        throw new Error(verified.error || 'Payment could not be verified.');
+                    }
+                    if (verified.userId && verified.userId !== user.uid) {
+                        throw new Error('Payment session belongs to a different user.');
+                    }
+
+                    await createSubscription(
+                        user.uid,
+                        verified.courseId,
+                        verified.sectionId,
+                        verified.type,
+                        verified.amount,
+                        'stripe'
+                    );
+
+                    sessionStorage.setItem(`processed_stripe_${sessionId}`, '1');
+                    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+
+                    const subs = await getUserSubscriptions(user.uid);
+                    setUserSubscriptions(subs);
+                    alert('Successfully subscribed to the course!');
+
+                    if (verified.type === 'video' && verified.sectionId !== 'all') {
+                        const list = sectionsRef.current.length > 0 ? sectionsRef.current : await getSections(verified.courseId);
+                        const section = list.find(s => s.id === verified.sectionId);
                         if (section && section.videoLink) {
                             window.open(section.videoLink, '_blank');
                         }
                     }
-                }).catch(err => {
-                    console.error("Subscription error:", err);
-                    alert("Failed to finalize subscription. Please contact support.");
-                });
-            }
+                } catch (err) {
+                    console.error("Subscription verification error:", err);
+                    processedStripeSessionRef.current = null;
+                    alert(err.message || "Failed to finalize subscription. Please contact support.");
+                }
+            })();
         } else if (paymentStatus === 'cancel') {
             window.history.replaceState(null, '', window.location.pathname + window.location.hash);
             alert("Payment was cancelled.");
         }
-    }, [user, sections]);
+    }, [user]);
 
     const handleScheduleSubmit = async (data) => {
         try {
             const targetUserId = data.userId || user.uid;
             await createSession(targetUserId, activeTab, 'all', data.title, data.start, data.end, '');
+            const sess = await getUserSessions(user.uid);
+            const formattedSessions = sess.map(s => ({
+                ...s,
+                start: s.startTime?.toDate ? s.startTime.toDate() : new Date(s.startTime),
+                end: s.endTime?.toDate ? s.endTime.toDate() : new Date(s.endTime),
+            }));
+            setUserSessions(formattedSessions);
             alert("Session requested successfully!");
             setIsScheduleModalOpen(false);
-            window.location.reload();
         } catch (err) {
             console.error("Error creating session:", err);
             alert("Failed to create session.");
@@ -1053,13 +1083,14 @@ const Courses = () => {
                                                                         <button
                                                                             className="btn btn-secondary"
                                                                             style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}
-                                                                            onClick={() => {
+                                                                            onClick={async () => {
+                                                                                const existing = await getUserRating(g.courseId || 'powerbi', g.sectionId, user.uid);
                                                                                 setActiveTab(g.courseId || 'powerbi');
                                                                                 setReviewModalData({
                                                                                     isOpen: true,
                                                                                     sectionId: g.sectionId,
                                                                                     sectionTitle: sectionLabel,
-                                                                                    initialRating: getUserReview(g.sectionId)
+                                                                                    initialRating: existing
                                                                                 });
                                                                             }}
                                                                         >
@@ -1127,6 +1158,10 @@ const Courses = () => {
                                     className="btn"
                                     style={{ background: '#ef4444', color: 'white', padding: '0.6rem 1.2rem' }}
                                     onClick={async () => {
+                                        const confirmMsg = selectedUserSession.className
+                                            ? `Are you sure you want to remove "${selectedUserSession.title}" from your calendar?`
+                                            : `Are you sure you want to cancel "${selectedUserSession.title}"?`;
+                                        if (!window.confirm(confirmMsg)) return;
                                         try {
                                             await deleteSession(selectedUserSession.id);
                                             setUserSessions(prev => prev.filter(s => s.id !== selectedUserSession.id));

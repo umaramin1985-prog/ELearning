@@ -1,14 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './AccessibilityWidget.css';
 
+const DEFAULT_A11Y_SETTINGS = {
+    largeText: false,
+    highContrast: false,
+    dyslexicFont: false,
+    highlightLinks: false,
+    greyscale: false,
+};
+
 const AccessibilityWidget = () => {
     const [isOpen, setIsOpen] = useState(false);
-    const [settings, setSettings] = useState({
-        largeText: false,
-        highContrast: false,
-        dyslexicFont: false,
-        highlightLinks: false,
-        greyscale: false,
+    const [settings, setSettings] = useState(() => {
+        try {
+            const saved = localStorage.getItem('a11y_settings');
+            return saved ? { ...DEFAULT_A11Y_SETTINGS, ...JSON.parse(saved) } : DEFAULT_A11Y_SETTINGS;
+        } catch {
+            return DEFAULT_A11Y_SETTINGS;
+        }
     });
     
     const widgetRef = useRef(null);
@@ -22,7 +31,12 @@ const AccessibilityWidget = () => {
         body.classList.toggle('a11y-dyslexic-font', settings.dyslexicFont);
         body.classList.toggle('a11y-highlight-links', settings.highlightLinks);
         body.classList.toggle('a11y-greyscale', settings.greyscale);
-        
+
+        try {
+            localStorage.setItem('a11y_settings', JSON.stringify(settings));
+        } catch {
+            // Ignore storage quota errors
+        }
     }, [settings]);
 
     useEffect(() => {

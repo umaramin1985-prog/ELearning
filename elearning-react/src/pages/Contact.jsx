@@ -74,7 +74,7 @@ const Contact = () => {
                                 <i className="fa-solid fa-envelope"></i>
                                 <div>
                                     <h3>Email Us</h3>
-                                    <p style={{ color: 'var(--text-light)', marginTop: '0.5rem' }}>info@yyzdatamatrix.com<br />support@yyzdatamatrix.com</p>
+                                    <p style={{ color: 'var(--text-light)', marginTop: '0.5rem' }}>info@yyzdm.ca<br />support@yyzdm.ca</p>
                                 </div>
                             </div>
                             <div className="info-card">

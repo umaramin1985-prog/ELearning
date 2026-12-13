@@ -25,12 +25,12 @@ const Header = () => {
 
     useEffect(() => {
         const savedTheme = localStorage.getItem('theme');
-        if (savedTheme === 'dark') {
-            document.body.setAttribute('data-theme', 'dark');
-            setIsDarkMode(true);
-        } else {
+        if (savedTheme === 'light') {
             document.body.removeAttribute('data-theme');
             setIsDarkMode(false);
+        } else {
+            document.body.setAttribute('data-theme', 'dark');
+            setIsDarkMode(true);
         }
 
         const handleScroll = () => {
@@ -115,14 +115,7 @@ const Header = () => {
                     </ul>
                 </nav>
                 <div className="header-actions">
-                    <Link to="/courses" className="btn btn-primary nav-btn" style={{ padding: '0.6rem 1.2rem', marginRight: '0.5rem', display: 'none' }}>Start Learning</Link>
-                    <style>{`
-                        @media (min-width: 992px) {
-                            .header-actions .btn-primary.nav-btn {
-                                display: inline-block !important;
-                            }
-                        }
-                    `}</style>
+                    <Link to="/courses" className="btn btn-primary nav-btn start-learning-nav-btn" style={{ padding: '0.6rem 1.2rem', marginRight: '0.5rem' }}>Start Learning</Link>
                     <button id="theme-toggle" className="theme-toggle" aria-label="Toggle Theme" onClick={toggleTheme}>
                         <i className={`fa-solid ${isDarkMode ? 'fa-sun' : 'fa-moon'}`}></i>
                     </button>

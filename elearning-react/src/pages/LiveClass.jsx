@@ -22,7 +22,9 @@ const LiveClass = ({ roomId: propRoomId, isMinimized = false, onClose }) => {
     const [isPipActive, setIsPipActive] = useState(false);
     const initializedRoomRef = useRef(null);
     const sessionEndedRef = useRef(false);
+    const loadingRef = useRef(true);
     const containerRef = useRef(null);
+    loadingRef.current = loading;
 
     const roomOptions = useMemo(() => ({
         // Keep video tracks streaming continuously even when switching tabs/windows or using Picture-in-Picture
@@ -130,8 +132,14 @@ const LiveClass = ({ roomId: propRoomId, isMinimized = false, onClose }) => {
 
     const fetchMeetingToken = useCallback(async (currentUser, targetRoomId) => {
         const username = currentUser.displayName || currentUser.email.split('@')[0];
+        const idToken = await currentUser.getIdToken();
         const response = await fetch(
-            `/api/livekit-token?room=${encodeURIComponent(targetRoomId)}&username=${encodeURIComponent(username)}&userId=${encodeURIComponent(currentUser.uid)}`
+            `/api/livekit-token?room=${encodeURIComponent(targetRoomId)}&username=${encodeURIComponent(username)}&userId=${encodeURIComponent(currentUser.uid)}`,
+            {
+                headers: {
+                    Authorization: `Bearer ${idToken}`
+                }
+            }
         );
         const data = await response.json();
         if (response.ok && data.token) {
@@ -145,7 +153,7 @@ const LiveClass = ({ roomId: propRoomId, isMinimized = false, onClose }) => {
         let unsubscribe = null;
         if (roomId) {
             unsubscribe = subscribeToLiveSessionByRoomId(roomId, (updatedSession) => {
-                if (!loading && (!updatedSession || !updatedSession.isActive)) {
+                if (!loadingRef.current && (!updatedSession || !updatedSession.isActive)) {
                     sessionEndedRef.current = true;
                     setToken(""); // Clearing the token forcefully unmounts the LiveKitRoom
                     setError("This live class has been ended by the administrator.");
@@ -155,7 +163,7 @@ const LiveClass = ({ roomId: propRoomId, isMinimized = false, onClose }) => {
         return () => {
             if (unsubscribe) unsubscribe();
         };
-    }, [roomId, loading]);
+    }, [roomId]);
 
     useEffect(() => {
         const verifyAccess = async () => {
@@ -169,6 +177,11 @@ const LiveClass = ({ roomId: propRoomId, isMinimized = false, onClose }) => {
                 return;
             }
             initializedRoomRef.current = roomUserKey;
+            sessionEndedRef.current = false;
+            setError(null);
+            setToken("");
+            setSession(null);
+            setLoading(true);
 
             try {
                 const adminEmails = import.meta.env.VITE_ADMIN_EMAILS ? import.meta.env.VITE_ADMIN_EMAILS.split(',').map(e => e.trim().toLowerCase()) : [];

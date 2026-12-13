@@ -43,7 +43,7 @@ const Privacy = () => {
                         <p>You have the right to request access to the personal information we hold about you, to request corrections to any inaccuracies, or to request the deletion of your personal data. To exercise these rights, please contact us using the information provided on our Contact page.</p>
 
                         <h2>6. Contact Us</h2>
-                        <p>If you have any questions about this Privacy Policy, the practices of this site, or your dealings with this site, please contact us at info@yyzdatamatrix.com.</p>
+                        <p>If you have any questions about this Privacy Policy, the practices of this site, or your dealings with this site, please contact us at info@yyzdm.ca.</p>
                     </div>
                 </div>
             </section>

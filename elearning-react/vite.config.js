@@ -213,8 +213,37 @@ export default defineConfig({
                  return res.end(JSON.stringify({ error: 'Server misconfigured. Missing API key or secret.' }));
                }
 
+               const authHeader = req.headers.authorization || '';
+               const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+               const firebaseApiKey = process.env.VITE_FIREBASE_API_KEY;
+
+               if (!idToken) {
+                 res.statusCode = 401;
+                 res.setHeader('Content-Type', 'application/json');
+                 return res.end(JSON.stringify({ error: 'Unauthorized: missing authentication token.' }));
+               }
+
+               let verifiedUid = userId || username;
+               if (firebaseApiKey) {
+                 const verifyRes = await fetch(
+                   `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+                   {
+                     method: 'POST',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify({ idToken }),
+                   }
+                 );
+                 const verifyData = await verifyRes.json();
+                 if (!verifyRes.ok || !Array.isArray(verifyData.users) || verifyData.users.length === 0) {
+                   res.statusCode = 401;
+                   res.setHeader('Content-Type', 'application/json');
+                   return res.end(JSON.stringify({ error: 'Unauthorized: invalid authentication token.' }));
+                 }
+                 verifiedUid = verifyData.users[0].localId;
+               }
+
                const at = new AccessToken(apiKey, apiSecret, {
-                 identity: userId || username,
+                 identity: verifiedUid,
                  name: username,
                });
                
@@ -224,6 +253,39 @@ export default defineConfig({
                res.setHeader('Content-Type', 'application/json');
                res.statusCode = 200;
                return res.end(JSON.stringify({ token }));
+            }
+
+            if (req.originalUrl && req.originalUrl.startsWith('/api/verify-checkout-session') && req.method === 'GET') {
+              const url = new URL(req.originalUrl, `http://${req.headers.host}`);
+              const sessionId = url.searchParams.get('sessionId');
+              const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+
+              res.setHeader('Content-Type', 'application/json');
+              if (!sessionId) {
+                res.statusCode = 400;
+                return res.end(JSON.stringify({ error: 'Missing sessionId' }));
+              }
+              if (!stripeSecretKey) {
+                res.statusCode = 500;
+                return res.end(JSON.stringify({ error: 'Missing Stripe secret key.' }));
+              }
+
+              const Stripe = (await import('stripe')).default;
+              const stripe = new Stripe(stripeSecretKey);
+              const session = await stripe.checkout.sessions.retrieve(sessionId);
+              res.statusCode = 200;
+              if (session.payment_status !== 'paid') {
+                return res.end(JSON.stringify({ paid: false }));
+              }
+              return res.end(JSON.stringify({
+                paid: true,
+                sessionId: session.id,
+                courseId: session.metadata?.courseId || null,
+                sectionId: session.metadata?.sectionId || null,
+                type: session.metadata?.type || null,
+                userId: session.metadata?.userId || null,
+                amount: typeof session.amount_total === 'number' ? session.amount_total / 100 : 0,
+              }));
             }
             
             if (req.originalUrl && req.originalUrl.startsWith('/api/create-checkout-session') && req.method === 'POST') {
@@ -259,7 +321,7 @@ export default defineConfig({
                                 },
                             ],
                             mode: 'payment',
-                            success_url: `http://${req.headers.host}/courses?payment=success&courseId=${encodeURIComponent(parsedBody.courseId)}&sectionId=${encodeURIComponent(parsedBody.sectionId)}&type=${encodeURIComponent(parsedBody.type)}&amount=${encodeURIComponent(parsedBody.amount)}`,
+                            success_url: `http://${req.headers.host}/courses?payment=success&session_id={CHECKOUT_SESSION_ID}`,
                             cancel_url: `http://${req.headers.host}/courses?payment=cancel`,
                             metadata: {
                                 courseId: parsedBody.courseId,

@@ -18,7 +18,7 @@ const Home = () => {
                         <div className="hero-content" style={{ flex: '1.2 1 min(100%, 450px)', marginBottom: '0', maxWidth: '100%' }}>
                             <h1 className="hero-title" style={{ marginBottom: '1.2rem', lineHeight: '1.15' }}>Power BI & Data Analytics Training in Toronto</h1>
                             <p className="hero-subtitle" style={{ marginBottom: '0.75rem' }}>
-                                <strong style={{ color: 'var(--primary-color)', fontSize: '1.25rem' }}>Become a job ready data analyst in 16 weeks</strong>
+                                <strong style={{ color: 'var(--primary-color)', fontSize: '1.25rem' }}>Become a job-ready data analyst in 8 weeks</strong>
                             </p>
                             <p className="hero-subtitle" style={{ color: 'var(--text-light)', fontSize: '1.1rem', lineHeight: '1.6', marginBottom: '2rem' }}>
                                 Learn Power BI, SQL, Excel, and MS Access through realistic business projects designed to build practical skills and a portfolio you can demonstrate.

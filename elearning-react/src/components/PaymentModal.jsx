@@ -10,6 +10,10 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData })
 
     const handlePayment = async (e) => {
         e.preventDefault();
+        if (!user) {
+            alert('Please sign in to complete your purchase.');
+            return;
+        }
         setLoading(true);
 
         try {
@@ -24,9 +28,15 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData })
                 }),
             });
 
-            const data = await response.json();
+            const rawText = await response.text();
+            let data = {};
+            try {
+                data = rawText ? JSON.parse(rawText) : {};
+            } catch {
+                data = { error: rawText || `Server returned HTTP ${response.status}` };
+            }
             
-            if (data.url) {
+            if (response.ok && data.url) {
                 window.location.href = data.url;
             } else {
                 console.error("No URL returned from checkout session API. Server said:", data.error || data);

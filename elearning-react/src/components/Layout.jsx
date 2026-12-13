@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import Header from './Header';
 import Footer from './Footer';
 import ChatWidget from './ChatWidget';
@@ -9,6 +10,7 @@ import ProtectedRoute from './ProtectedRoute';
 import LiveClass from '../pages/LiveClass';
 
 const Layout = () => {
+    const { user } = useAuth();
     const location = useLocation();
     const [activeRoomId, setActiveRoomId] = useState(null);
 
@@ -17,10 +19,14 @@ const Layout = () => {
     const isLiveClassRoute = Boolean(routeRoomId);
 
     useEffect(() => {
-        if (routeRoomId && routeRoomId !== activeRoomId) {
+        if (!user && activeRoomId) {
+            setActiveRoomId(null);
+            return;
+        }
+        if (user && routeRoomId && routeRoomId !== activeRoomId) {
             setActiveRoomId(routeRoomId);
         }
-    }, [routeRoomId, activeRoomId]);
+    }, [user, routeRoomId, activeRoomId]);
 
     const effectiveRoomId = routeRoomId || activeRoomId;
 
