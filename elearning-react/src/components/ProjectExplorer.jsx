@@ -143,14 +143,14 @@ const FileRow = ({ item, isSelected, onFocus, locationLabel }) => {
     );
 };
 
-const ProjectExplorer = ({ tree, moduleLabel }) => {
+const ProjectExplorer = ({ tree }) => {
     const [currentPath, setCurrentPath] = useState([]);
     const [history, setHistory] = useState({ stack: [[]], index: 0 });
     const [expanded, setExpanded] = useState(() => (tree ? collectAllFolderKeys(tree) : new Set()));
     const [selectedName, setSelectedName] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
 
-    const rootLabel = moduleLabel || displayName(tree?.name || 'Projects');
+    const rootLabel = 'Projects';
     const currentNode = useMemo(() => getNodeAtPath(tree, currentPath) || tree, [tree, currentPath]);
 
     const navigateTo = useCallback((pathNames) => {
@@ -201,7 +201,7 @@ const ProjectExplorer = ({ tree, moduleLabel }) => {
         const isOpen = expanded.has(key);
         const isCurrent = key === currentPath.join('/');
         const subFolders = node.children.filter(c => c.type === 'folder');
-        const label = depth === 0 ? rootLabel : displayName(node.name);
+        const label = displayName(node.name);
 
         return (
             <li key={key || '__root__'} role="treeitem" aria-expanded={subFolders.length > 0 ? isOpen : undefined} aria-selected={isCurrent}>
@@ -235,13 +235,16 @@ const ProjectExplorer = ({ tree, moduleLabel }) => {
         );
     };
 
-    const breadcrumbParts = [{ label: rootLabel, path: [] }, ...currentPath.map((name, idx) => ({
-        label: displayName(name),
-        path: currentPath.slice(0, idx + 1)
-    }))];
+    const breadcrumbParts = currentPath.length === 0
+        ? [{ label: rootLabel, path: [] }]
+        : currentPath.map((name, idx) => ({
+            label: displayName(name),
+            path: currentPath.slice(0, idx + 1)
+        }));
 
     const listItems = currentNode.children;
     const currentFolderLabel = currentPath.length === 0 ? rootLabel : displayName(currentPath[currentPath.length - 1]);
+    const topLevelFolders = tree.children.filter(c => c.type === 'folder');
 
     return (
         <div className="project-explorer">
@@ -272,7 +275,16 @@ const ProjectExplorer = ({ tree, moduleLabel }) => {
                 </div>
 
                 <nav className="pe-address-bar" aria-label="Folder path">
-                    <i className="fa-solid fa-folder pe-folder-icon" aria-hidden="true"></i>
+                    <button
+                        type="button"
+                        className="pe-crumb"
+                        onClick={() => navigateTo([])}
+                        title="Back to root folders"
+                        aria-label="Back to root folders"
+                        style={{ padding: '0.15rem 0.25rem' }}
+                    >
+                        <i className="fa-solid fa-folder pe-folder-icon" aria-hidden="true"></i>
+                    </button>
                     {breadcrumbParts.map((part, idx) => (
                         <React.Fragment key={part.path.join('/') || '__root__'}>
                             {idx > 0 && <i className="fa-solid fa-chevron-right pe-crumb-sep" aria-hidden="true"></i>}
@@ -303,11 +315,13 @@ const ProjectExplorer = ({ tree, moduleLabel }) => {
             </div>
 
             <div className="pe-body">
-                <aside className="pe-nav-pane" aria-label="Folder tree" data-lenis-prevent>
-                    <ul role="tree" className="pe-tree">
-                        {renderTreeNode(tree, [], 0)}
-                    </ul>
-                </aside>
+                {topLevelFolders.length > 0 && (
+                    <aside className="pe-nav-pane" aria-label="Folder tree" data-lenis-prevent>
+                        <ul role="tree" className="pe-tree">
+                            {topLevelFolders.map(child => renderTreeNode(child, [child.name], 0))}
+                        </ul>
+                    </aside>
+                )}
 
                 <div className="pe-content-pane" data-lenis-prevent>
                     <div className="pe-list-header" role="row">

@@ -219,17 +219,51 @@ const CHECKLIST_STAGES = [
     }
 ];
 
-const ShortcutDeck = ({ id = 'shortcut-playbook' }) => {
+const ShortcutDeck = ({ id = 'shortcut-playbook', isExpanded: controlledExpanded, onToggle, onExpand }) => {
+    const [internalExpanded, setInternalExpanded] = useState(() => (
+        typeof window !== 'undefined' && window.location.hash === `#${id}`
+    ));
+    const isControlled = typeof controlledExpanded === 'boolean';
+    const isExpanded = isControlled ? controlledExpanded : internalExpanded;
+    const handleToggle = () => {
+        if (onToggle) {
+            onToggle();
+        } else {
+            setInternalExpanded(prev => !prev);
+        }
+    };
     const [activeTab, setActiveTab] = useState('power-bi');
     const [searchQuery, setSearchQuery] = useState('');
     const [copiedId, setCopiedId] = useState(null);
     const copyTimerRef = useRef(null);
 
+    const onExpandRef = useRef(onExpand);
+    onExpandRef.current = onExpand;
+
     useEffect(() => {
+        const expandSelf = () => {
+            if (onExpandRef.current) {
+                onExpandRef.current();
+            } else if (!isControlled) {
+                setInternalExpanded(true);
+            }
+        };
+        if (window.location.hash === `#${id}`) {
+            expandSelf();
+        }
+        const handleHashChange = () => {
+            if (window.location.hash === `#${id}`) {
+                expandSelf();
+            }
+        };
+        window.addEventListener('hashchange', handleHashChange);
+        window.addEventListener('open-shortcut-playbook', expandSelf);
         return () => {
+            window.removeEventListener('hashchange', handleHashChange);
+            window.removeEventListener('open-shortcut-playbook', expandSelf);
             if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
         };
-    }, []);
+    }, [id, isControlled]);
 
     const tabCounts = useMemo(() => {
         const counts = { all: 0, checklist: CHECKLIST_STAGES.length };
@@ -296,9 +330,22 @@ const ShortcutDeck = ({ id = 'shortcut-playbook' }) => {
     const hasNoResults = visibleGroups.length === 0 && visibleChecklist.length === 0;
 
     return (
-        <section id={id} className="shortcut-playbook-section" aria-label="Power BI Keyboard Shortcuts and Data Model Checklist">
-            <div className="shortcut-playbook-header">
-                <div>
+        <section id={id} className={`shortcut-playbook-section ${isExpanded ? 'is-expanded' : 'is-collapsed'}`} aria-label="Power BI Keyboard Shortcuts and Data Model Checklist">
+            <div
+                className="shortcut-playbook-header"
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                onClick={handleToggle}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleToggle();
+                    }
+                }}
+                style={{ cursor: 'pointer', userSelect: 'none', marginBottom: isExpanded ? '1.4rem' : '0' }}
+            >
+                <div style={{ flex: '1 1 min(100%, 420px)' }}>
                     <div className="shortcut-playbook-eyebrow">
                         <i className="fa-solid fa-keyboard" aria-hidden="true"></i>
                         Compiled Course Cheat Sheet &bull; {tabCounts.all} Essential Shortcuts
@@ -309,31 +356,46 @@ const ShortcutDeck = ({ id = 'shortcut-playbook' }) => {
                     </p>
                 </div>
 
-                <div className="shortcut-search-wrap">
-                    <i className="fa-solid fa-magnifying-glass shortcut-search-icon" aria-hidden="true"></i>
-                    <input
-                        type="text"
-                        className="shortcut-search-input"
-                        placeholder="Search shortcuts (e.g. Ctrl + M, bookmark, RLS)..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        aria-label="Search Power BI shortcuts and checklist"
-                    />
-                    {searchQuery && (
-                        <button
-                            type="button"
-                            className="shortcut-search-clear"
-                            onClick={() => setSearchQuery('')}
-                            aria-label="Clear search"
-                            title="Clear search"
-                        >
-                            &times;
-                        </button>
+                <div className="shortcut-header-controls" onClick={(e) => e.stopPropagation()}>
+                    {isExpanded && (
+                        <div className="shortcut-search-wrap">
+                            <i className="fa-solid fa-magnifying-glass shortcut-search-icon" aria-hidden="true"></i>
+                            <input
+                                type="text"
+                                className="shortcut-search-input"
+                                placeholder="Search shortcuts (e.g. Ctrl + M, bookmark, RLS)..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                aria-label="Search Power BI shortcuts and checklist"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    className="shortcut-search-clear"
+                                    onClick={() => setSearchQuery('')}
+                                    aria-label="Clear search"
+                                    title="Clear search"
+                                >
+                                    &times;
+                                </button>
+                            )}
+                        </div>
                     )}
+                    <button
+                        type="button"
+                        className="shortcut-toggle-btn"
+                        aria-expanded={isExpanded}
+                        onClick={handleToggle}
+                    >
+                        <span>{isExpanded ? 'Collapse' : 'Expand Guide'}</span>
+                        <i className={`fa-solid fa-chevron-${isExpanded ? 'up' : 'down'}`} aria-hidden="true"></i>
+                    </button>
                 </div>
             </div>
 
-            <div className="shortcut-category-bar" role="tablist" aria-label="Shortcut categories">
+            {isExpanded && (
+                <>
+                    <div className="shortcut-category-bar" role="tablist" aria-label="Shortcut categories">
                 {TABS.map((tab) => {
                     const isActive = !isSearching && activeTab === tab.id;
                     return (
@@ -471,6 +533,8 @@ const ShortcutDeck = ({ id = 'shortcut-playbook' }) => {
                             </div>
                         </div>
                     )}
+                </>
+            )}
                 </>
             )}
         </section>

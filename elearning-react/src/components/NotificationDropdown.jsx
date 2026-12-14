@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { db } from '../firebase';
-import { collection, query, where, onSnapshot, doc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, getDoc, setDoc, updateDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { subscribeToActiveSessions } from '../services/liveSessionService';
@@ -15,6 +15,8 @@ const NotificationDropdown = () => {
     const navigate = useNavigate();
     const dropdownRef = useRef(null);
     const previousUnreadCountRef = useRef(0);
+    const scheduledSessionsRef = useRef([]);
+    const sentRemindersRef = useRef(new Set());
 
     const adminEmails = import.meta.env.VITE_ADMIN_EMAILS ? import.meta.env.VITE_ADMIN_EMAILS.split(',').map(e => e.trim().toLowerCase()) : [];
     const isAdmin = user && adminEmails.includes(user.email?.toLowerCase());
@@ -87,12 +89,85 @@ const NotificationDropdown = () => {
         const unsubscribeLive = subscribeToActiveSessions((sessions) => {
             setLiveSessions(sessions);
         });
+
+        // 15-minute pre-class reminder watcher for both instructors (admin) and students
+        const REMINDER_WINDOW_MS = 15 * 60 * 1000;
+        const checkUpcomingReminders = async () => {
+            const now = Date.now();
+            const seenKeys = new Set();
+
+            for (const sess of scheduledSessionsRef.current) {
+                const startMs = typeof sess.startTime?.toMillis === 'function'
+                    ? sess.startTime.toMillis()
+                    : sess.startTime?.seconds
+                        ? sess.startTime.seconds * 1000
+                        : sess.startTime
+                            ? new Date(sess.startTime).getTime()
+                            : 0;
+
+                const msUntilStart = startMs - now;
+                if (!startMs || msUntilStart <= 0 || msUntilStart > REMINDER_WINDOW_MS) {
+                    continue;
+                }
+
+                const dedupeKey = isAdmin ? (sess.batchGroupId || sess.id) : sess.id;
+                if (seenKeys.has(dedupeKey)) continue;
+                seenKeys.add(dedupeKey);
+
+                const reminderId = isAdmin
+                    ? `reminder_15m_${dedupeKey}_admin`
+                    : `reminder_15m_${sess.id}_${user.uid}`;
+
+                if (sentRemindersRef.current.has(reminderId)) continue;
+                sentRemindersRef.current.add(reminderId);
+
+                try {
+                    const notifRef = doc(db, 'notifications', reminderId);
+                    const existingSnap = await getDoc(notifRef);
+                    if (existingSnap.exists()) continue;
+
+                    const minsLeft = Math.max(1, Math.ceil(msUntilStart / 60000));
+                    const startTimeStr = new Date(startMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    const classSuffix = sess.className ? ` (${sess.className})` : '';
+
+                    await setDoc(notifRef, {
+                        userId: isAdmin ? 'admin' : user.uid,
+                        type: 'session',
+                        title: `Class Starting in ${minsLeft} min`,
+                        message: `"${sess.title}"${classSuffix} starts at ${startTimeStr}.`,
+                        read: false,
+                        createdAt: serverTimestamp(),
+                        link: isAdmin ? '/admin' : '/courses#myschedule'
+                    });
+                } catch (err) {
+                    sentRemindersRef.current.delete(reminderId);
+                    console.error('Error creating 15-minute class reminder:', err);
+                }
+            }
+        };
+
+        const sessionsQuery = isAdmin
+            ? collection(db, 'sessions')
+            : query(collection(db, 'sessions'), where('userId', '==', user.uid));
+
+        const unsubSessions = onSnapshot(
+            sessionsQuery,
+            (snap) => {
+                scheduledSessionsRef.current = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                checkUpcomingReminders();
+            },
+            (err) => console.error('Error listening to scheduled sessions for reminders:', err)
+        );
+
+        const reminderInterval = window.setInterval(checkUpcomingReminders, 20000);
         
         return () => {
             unsubUser();
             if (unsubAdmin) unsubAdmin();
             unsubSubs();
             unsubscribeLive();
+            unsubSessions();
+            window.clearInterval(reminderInterval);
             document.removeEventListener('mousedown', handleClickOutside);
         };
     }, [user, isAdmin]);

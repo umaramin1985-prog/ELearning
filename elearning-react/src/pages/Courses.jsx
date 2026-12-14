@@ -107,7 +107,7 @@ const Courses = () => {
     const sectionsRef = useRef([]);
     sectionsRef.current = sections;
     const toggleModule = (moduleId) => {
-        setExpandedModules(prev => ({ ...prev, [moduleId]: !prev[moduleId] }));
+        setExpandedModules(prev => (prev[moduleId] ? {} : { [moduleId]: true }));
     };
 
     // Ratings State
@@ -393,67 +393,96 @@ const Courses = () => {
     const renderModuleHeader = (moduleNum, moduleTitle, moduleId) => {
         const accessibleAssignments = canAccessAssignments(moduleId) ? getModuleAssignments(moduleId) : [];
         const accessibleProjectTree = getAccessibleProjectTree(moduleId);
+        const isExpanded = Boolean(expandedModules[moduleId]);
         return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'clamp(0.75rem, 2vw, 1.5rem)', width: '100%' }}>
-                <span className="module-number">{moduleNum}</span>
-                <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                        <h3 style={{ margin: 0 }}>{moduleTitle}</h3>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                            {accessibleAssignments.length > 0 && (
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
-                                    <i className="fa-solid fa-file-arrow-down"></i> {accessibleAssignments.length} {accessibleAssignments.length === 1 ? 'Assignment' : 'Assignments'}
-                                </span>
-                            )}
-                            {accessibleProjectTree && (
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(232, 163, 23, 0.14)', color: '#d97706', border: '1px solid rgba(232, 163, 23, 0.35)' }}>
-                                    <i className="fa-solid fa-folder-tree"></i> {accessibleProjectTree.fileCount} Project {accessibleProjectTree.fileCount === 1 ? 'File' : 'Files'}
-                                </span>
-                            )}
-                            {isCompleted(moduleId) ? (
-                                <>
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                                        <i className="fa-solid fa-circle-check"></i> Completed
+            <div
+                className="module-header"
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                style={{
+                    justifyContent: 'space-between',
+                    paddingBottom: isExpanded ? '1.25rem' : '0',
+                    marginBottom: isExpanded ? '1.5rem' : '0',
+                    borderBottom: isExpanded ? '1px solid var(--border-color)' : 'none',
+                    cursor: 'pointer',
+                    userSelect: 'none'
+                }}
+                onClick={() => toggleModule(moduleId)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleModule(moduleId);
+                    }
+                }}
+            >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'clamp(0.75rem, 2vw, 1.5rem)', flex: 1, minWidth: 0 }}>
+                    <span className="module-number">{moduleNum}</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <h3 style={{ margin: 0 }}>{moduleTitle}</h3>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                {accessibleAssignments.length > 0 && (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
+                                        <i className="fa-solid fa-file-arrow-down"></i> {accessibleAssignments.length} {accessibleAssignments.length === 1 ? 'Assignment' : 'Assignments'}
                                     </span>
-                                    {(() => {
-                                        const g = getSectionGrade(moduleId);
-                                        if (!g) return null;
-                                        return (
-                                            <span
-                                                title={g.remarks ? `Instructor Feedback: ${g.remarks}` : 'Official Grade'}
-                                                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(245, 158, 11, 0.15)', color: 'var(--accent-color)', border: '1px solid rgba(245, 158, 11, 0.35)' }}
-                                            >
-                                                <i className="fa-solid fa-award"></i> Grade: {g.letterGrade} ({g.score}%)
-                                            </span>
-                                        );
-                                    })()}
-                                    <button
-                                        className="btn btn-secondary"
-                                        style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setReviewModalData({ isOpen: true, sectionId: moduleId, sectionTitle: moduleTitle, initialRating: getUserReview(moduleId) });
-                                        }}
-                                    >
-                                        {getUserReview(moduleId) ? 'Update Review' : 'Rate Module'}
-                                    </button>
-                                </>
-                            ) : isEnrolled(moduleId) ? (
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(59, 130, 246, 0.12)', color: 'var(--primary-color)', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
-                                    <i className="fa-solid fa-book-open"></i> Enrolled
-                                </span>
-                            ) : null}
-                        </div>
-                    </div>
-                    {(() => {
-                        const r = getRatingData(moduleId);
-                        return (
-                            <div style={{ marginTop: '0.2rem' }}>
-                                <StarRating rating={r.avg} totalReviews={r.count} />
+                                )}
+                                {accessibleProjectTree && (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(232, 163, 23, 0.14)', color: '#d97706', border: '1px solid rgba(232, 163, 23, 0.35)' }}>
+                                        <i className="fa-solid fa-folder-tree"></i> {accessibleProjectTree.fileCount} Project {accessibleProjectTree.fileCount === 1 ? 'File' : 'Files'}
+                                    </span>
+                                )}
+                                {isCompleted(moduleId) ? (
+                                    <>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                                            <i className="fa-solid fa-circle-check"></i> Completed
+                                        </span>
+                                        {(() => {
+                                            const g = getSectionGrade(moduleId);
+                                            if (!g) return null;
+                                            return (
+                                                <span
+                                                    title={g.remarks ? `Instructor Feedback: ${g.remarks}` : 'Official Grade'}
+                                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(245, 158, 11, 0.15)', color: 'var(--accent-color)', border: '1px solid rgba(245, 158, 11, 0.35)' }}
+                                                >
+                                                    <i className="fa-solid fa-award"></i> Grade: {g.letterGrade} ({g.score}%)
+                                                </span>
+                                            );
+                                        })()}
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary"
+                                            style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setReviewModalData({ isOpen: true, sectionId: moduleId, sectionTitle: moduleTitle, initialRating: getUserReview(moduleId) });
+                                            }}
+                                        >
+                                            {getUserReview(moduleId) ? 'Update Review' : 'Rate Module'}
+                                        </button>
+                                    </>
+                                ) : isEnrolled(moduleId) ? (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(59, 130, 246, 0.12)', color: 'var(--primary-color)', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+                                        <i className="fa-solid fa-book-open"></i> Enrolled
+                                    </span>
+                                ) : null}
                             </div>
-                        );
-                    })()}
+                        </div>
+                        {(() => {
+                            const r = getRatingData(moduleId);
+                            return (
+                                <div style={{ marginTop: '0.2rem' }}>
+                                    <StarRating rating={r.avg} totalReviews={r.count} />
+                                </div>
+                            );
+                        })()}
+                    </div>
                 </div>
+                <i
+                    className={`fa-solid fa-chevron-${isExpanded ? 'up' : 'down'}`}
+                    style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '0.75rem', flexShrink: 0, transition: 'transform 0.2s ease' }}
+                    aria-hidden="true"
+                ></i>
             </div>
         );
     };
@@ -619,6 +648,7 @@ const Courses = () => {
                                                         type="button"
                                                         className="btn btn-secondary"
                                                         onClick={() => {
+                                                            setExpandedModules({ 'shortcut-playbook': true });
                                                             document.getElementById('shortcut-playbook')?.scrollIntoView({ behavior: 'smooth' });
                                                         }}
                                                     >
@@ -756,11 +786,8 @@ const Courses = () => {
 
                                         <div className="course-modules">
                                             {/* Module 1 */}
-                                            <div className="module-card" style={{ padding: expandedModules['module-1'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
-                                                <div className="module-header" style={{ justifyContent: 'space-between', paddingBottom: expandedModules['module-1'] ? '1.5rem' : '0', marginBottom: expandedModules['module-1'] ? '1.5rem' : '0', cursor: 'pointer' }} onClick={() => toggleModule('module-1')}>
-                                                    {renderModuleHeader(1, "Power Query & Data Cleaning (ETL)", "module-1")}
-                                                    <i className={`fa-solid fa-chevron-${expandedModules['module-1'] ? 'up' : 'down'}`} style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '1rem' }}></i>
-                                                </div>
+                                            <div className={`module-card ${expandedModules['module-1'] ? 'is-expanded' : ''}`} style={{ padding: expandedModules['module-1'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
+                                                {renderModuleHeader(1, "Power Query & Data Cleaning (ETL)", "module-1")}
                                                 {expandedModules['module-1'] && (
                                                     <div className="module-content fade-in">
                                                         <div className="module-image-container">
@@ -787,11 +814,8 @@ const Courses = () => {
                                             </div>
 
                                             {/* Module 2 */}
-                                            <div className="module-card" style={{ padding: expandedModules['module-2'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
-                                                <div className="module-header" style={{ justifyContent: 'space-between', paddingBottom: expandedModules['module-2'] ? '1.5rem' : '0', marginBottom: expandedModules['module-2'] ? '1.5rem' : '0', cursor: 'pointer' }} onClick={() => toggleModule('module-2')}>
-                                                    {renderModuleHeader(2, "Power Pivot, DAX, and Data Analytics", "module-2")}
-                                                    <i className={`fa-solid fa-chevron-${expandedModules['module-2'] ? 'up' : 'down'}`} style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '1rem' }}></i>
-                                                </div>
+                                            <div className={`module-card ${expandedModules['module-2'] ? 'is-expanded' : ''}`} style={{ padding: expandedModules['module-2'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
+                                                {renderModuleHeader(2, "Power Pivot, DAX, and Data Analytics", "module-2")}
                                                 {expandedModules['module-2'] && (
                                                     <div className="module-content fade-in">
                                                         <div className="module-image-container">
@@ -822,11 +846,8 @@ const Courses = () => {
                                             </div>
 
                                             {/* Module 3 */}
-                                            <div className="module-card" style={{ padding: expandedModules['module-3'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
-                                                <div className="module-header" style={{ justifyContent: 'space-between', paddingBottom: expandedModules['module-3'] ? '1.5rem' : '0', marginBottom: expandedModules['module-3'] ? '1.5rem' : '0', cursor: 'pointer' }} onClick={() => toggleModule('module-3')}>
-                                                    {renderModuleHeader(3, "Data Visualization & Storytelling", "module-3")}
-                                                    <i className={`fa-solid fa-chevron-${expandedModules['module-3'] ? 'up' : 'down'}`} style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '1rem' }}></i>
-                                                </div>
+                                            <div className={`module-card ${expandedModules['module-3'] ? 'is-expanded' : ''}`} style={{ padding: expandedModules['module-3'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
+                                                {renderModuleHeader(3, "Data Visualization & Storytelling", "module-3")}
                                                 {expandedModules['module-3'] && (
                                                     <div className="module-content fade-in">
                                                         <div className="module-image-container">
@@ -857,11 +878,8 @@ const Courses = () => {
                                             </div>
 
                                             {/* Module 4 */}
-                                            <div className="module-card" style={{ padding: expandedModules['module-4'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
-                                                <div className="module-header" style={{ justifyContent: 'space-between', paddingBottom: expandedModules['module-4'] ? '1.5rem' : '0', marginBottom: expandedModules['module-4'] ? '1.5rem' : '0', cursor: 'pointer' }} onClick={() => toggleModule('module-4')}>
-                                                    {renderModuleHeader(4, "Data Modeling and Optimization", "module-4")}
-                                                    <i className={`fa-solid fa-chevron-${expandedModules['module-4'] ? 'up' : 'down'}`} style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '1rem' }}></i>
-                                                </div>
+                                            <div className={`module-card ${expandedModules['module-4'] ? 'is-expanded' : ''}`} style={{ padding: expandedModules['module-4'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
+                                                {renderModuleHeader(4, "Data Modeling and Optimization", "module-4")}
                                                 {expandedModules['module-4'] && (
                                                     <div className="module-content fade-in">
                                                         <div className="module-image-container">
@@ -886,11 +904,8 @@ const Courses = () => {
                                             </div>
 
                                             {/* Module 5 */}
-                                            <div className="module-card" style={{ padding: expandedModules['module-5'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
-                                                <div className="module-header" style={{ justifyContent: 'space-between', paddingBottom: expandedModules['module-5'] ? '1.5rem' : '0', marginBottom: expandedModules['module-5'] ? '1.5rem' : '0', cursor: 'pointer' }} onClick={() => toggleModule('module-5')}>
-                                                    {renderModuleHeader(5, "Power BI Service & Publishing", "module-5")}
-                                                    <i className={`fa-solid fa-chevron-${expandedModules['module-5'] ? 'up' : 'down'}`} style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '1rem' }}></i>
-                                                </div>
+                                            <div className={`module-card ${expandedModules['module-5'] ? 'is-expanded' : ''}`} style={{ padding: expandedModules['module-5'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
+                                                {renderModuleHeader(5, "Power BI Service & Publishing", "module-5")}
                                                 {expandedModules['module-5'] && (
                                                     <div className="module-content fade-in">
                                                         <div className="module-image-container">
@@ -915,11 +930,8 @@ const Courses = () => {
                                             </div>
 
                                             {/* Module 6 */}
-                                            <div className="module-card" style={{ padding: expandedModules['module-6'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
-                                                <div className="module-header" style={{ justifyContent: 'space-between', paddingBottom: expandedModules['module-6'] ? '1.5rem' : '0', marginBottom: expandedModules['module-6'] ? '1.5rem' : '0', cursor: 'pointer' }} onClick={() => toggleModule('module-6')}>
-                                                    {renderModuleHeader(6, "From Raw Data to Executive Dashboards", "module-6")}
-                                                    <i className={`fa-solid fa-chevron-${expandedModules['module-6'] ? 'up' : 'down'}`} style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '1rem' }}></i>
-                                                </div>
+                                            <div className={`module-card ${expandedModules['module-6'] ? 'is-expanded' : ''}`} style={{ padding: expandedModules['module-6'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
+                                                {renderModuleHeader(6, "From Raw Data to Executive Dashboards", "module-6")}
                                                 {expandedModules['module-6'] && (
                                                     <div className="module-content fade-in">
                                                         <div className="module-image-container">
@@ -947,7 +959,12 @@ const Courses = () => {
 
                                         </div>
 
-                                        <ShortcutDeck id="shortcut-playbook" />
+                                        <ShortcutDeck
+                                            id="shortcut-playbook"
+                                            isExpanded={Boolean(expandedModules['shortcut-playbook'])}
+                                            onToggle={() => toggleModule('shortcut-playbook')}
+                                            onExpand={() => setExpandedModules({ 'shortcut-playbook': true })}
+                                        />
                                     </div>
                                 )}
 
