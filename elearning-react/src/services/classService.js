@@ -24,6 +24,7 @@ export const COURSE_MODULES = [
 ];
 
 export const parseSlotMs = (dateStr, startTimeStr, endTimeStr) => {
+    if (typeof dateStr !== 'string' || typeof startTimeStr !== 'string' || typeof endTimeStr !== 'string') return null;
     if (!dateStr || !startTimeStr || !endTimeStr) return null;
     const [y, m, d] = dateStr.split('-').map(Number);
     const [sh, sm] = startTimeStr.split(':').map(Number);
@@ -42,6 +43,76 @@ export const formatSlotRange = (slot) => {
     const startPart = startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const endPart = endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return `${datePart} • ${startPart} – ${endPart}`;
+};
+
+export const getEarlyBirdStatus = (cls) => {
+    if (!cls || !cls.earlyBirdEnabled) {
+        return { enabled: false, active: false, discount: 0, limit: 0, claimed: 0, remaining: 0 };
+    }
+    const discount = Math.max(0, Number(cls.earlyBirdDiscount) || 0);
+    const limit = Math.max(0, Math.floor(Number(cls.earlyBirdLimit) || 0));
+    const claimed = Math.max(
+        0,
+        Math.floor(Number(cls.earlyBirdClaimedCount ?? (Array.isArray(cls.studentIds) ? cls.studentIds.length : 0)) || 0)
+    );
+    const remaining = Math.max(0, limit - claimed);
+    return {
+        enabled: true,
+        active: discount > 0 && remaining > 0,
+        discount,
+        limit,
+        claimed,
+        remaining
+    };
+};
+
+export const getDealStatus = (cls) => {
+    if (!cls || !cls.dealEnabled) {
+        return { enabled: false, active: false, title: '', discount: 0 };
+    }
+    const discount = Math.max(0, Number(cls.dealDiscount) || 0);
+    const title = (cls.dealTitle || 'Special Deal').trim();
+    return {
+        enabled: true,
+        active: discount > 0,
+        title,
+        discount
+    };
+};
+
+export const getDiscountedPrice = (basePrice, cls, sectionId = 'all') => {
+    const base = Math.max(0, Number(basePrice) || 0);
+    if (sectionId !== 'all') {
+        return {
+            basePrice: base,
+            discount: 0,
+            finalPrice: base,
+            earlyBirdApplied: false,
+            earlyBirdDiscount: 0,
+            remaining: 0,
+            dealApplied: false,
+            dealTitle: '',
+            dealDiscount: 0
+        };
+    }
+    const eb = getEarlyBirdStatus(cls);
+    const deal = getDealStatus(cls);
+    const ebAmt = eb.active ? eb.discount : 0;
+    const dealAmt = deal.active ? deal.discount : 0;
+    const totalDiscount = Math.min(base, ebAmt + dealAmt);
+    const appliedEb = Math.min(base, ebAmt);
+    const appliedDeal = Math.min(Math.max(0, base - appliedEb), dealAmt);
+    return {
+        basePrice: base,
+        discount: totalDiscount,
+        finalPrice: Math.max(0, base - totalDiscount),
+        earlyBirdApplied: appliedEb > 0,
+        earlyBirdDiscount: appliedEb,
+        remaining: eb.remaining,
+        dealApplied: appliedDeal > 0,
+        dealTitle: appliedDeal > 0 ? deal.title : '',
+        dealDiscount: appliedDeal
+    };
 };
 
 export const validateClassModuleSchedule = (moduleSchedule = {}, existingClasses = [], ignoreClassId = null) => {
@@ -178,7 +249,7 @@ const writeClassesToCourseDoc = async (classesArray, courseId = DEFAULT_COURSE_I
     await setDoc(courseRef, { classes: classesArray }, { merge: true });
 };
 
-export const createClass = async (name, courseId = DEFAULT_COURSE_ID, sectionId = 'all', studentIds = [], moduleSchedule = null) => {
+export const createClass = async (name, courseId = DEFAULT_COURSE_ID, sectionId = 'all', studentIds = [], moduleSchedule = null, promoConfig = null) => {
     const targetCourseId = courseId || DEFAULT_COURSE_ID;
     const allExisting = await getAllClasses();
     const validation = validateClassModuleSchedule(moduleSchedule || {}, allExisting, null);
@@ -186,6 +257,14 @@ export const createClass = async (name, courseId = DEFAULT_COURSE_ID, sectionId 
         const firstErr = Object.values(validation.errorsByModule)[0] || 'All 5 modules must be scheduled without overlaps.';
         throw new Error(firstErr);
     }
+
+    const ebEnabled = Boolean(promoConfig?.earlyBirdEnabled);
+    const ebDiscount = ebEnabled ? Math.max(0, Number(promoConfig?.earlyBirdDiscount) || 0) : 0;
+    const ebLimit = ebEnabled ? Math.max(0, Math.floor(Number(promoConfig?.earlyBirdLimit) || 0)) : 0;
+
+    const dealEnabled = Boolean(promoConfig?.dealEnabled);
+    const dealTitle = dealEnabled ? (promoConfig?.dealTitle || 'Special Deal').trim() : '';
+    const dealDiscount = dealEnabled ? Math.max(0, Number(promoConfig?.dealDiscount) || 0) : 0;
 
     const existing = await readClassesFromCourseDoc(targetCourseId);
     const newClass = {
@@ -197,6 +276,13 @@ export const createClass = async (name, courseId = DEFAULT_COURSE_ID, sectionId 
         moduleSchedule: validation.normalizedSchedule,
         startDateMs: validation.startDateMs,
         endDateMs: validation.endDateMs,
+        earlyBirdEnabled: ebEnabled,
+        earlyBirdDiscount: ebDiscount,
+        earlyBirdLimit: ebLimit,
+        earlyBirdClaimedCount: 0,
+        dealEnabled,
+        dealTitle,
+        dealDiscount,
         status: 'active',
         createdAtMs: Date.now(),
         updatedAtMs: Date.now()
@@ -277,7 +363,7 @@ export const updateClass = async (classId, data) => {
     }
 };
 
-export const enrollStudentInClass = async (classId, userId, courseId = DEFAULT_COURSE_ID, enrolledSectionId = 'all') => {
+export const enrollStudentInClass = async (classId, userId, courseId = DEFAULT_COURSE_ID, enrolledSectionId = 'all', options = {}) => {
     if (!classId || !userId) return null;
     const targetCourseId = courseId || DEFAULT_COURSE_ID;
     const existing = await readClassesFromCourseDoc(targetCourseId);
@@ -286,8 +372,16 @@ export const enrollStudentInClass = async (classId, userId, courseId = DEFAULT_C
     const updated = existing.map(c => {
         if (c.id !== classId) return c;
         const currentStudents = Array.isArray(c.studentIds) ? c.studentIds : [];
-        const nextStudents = currentStudents.includes(userId) ? currentStudents : [...currentStudents, userId];
-        targetClass = { ...c, studentIds: nextStudents, updatedAtMs: Date.now() };
+        const isNewStudent = !currentStudents.includes(userId);
+        const nextStudents = isNewStudent ? [...currentStudents, userId] : currentStudents;
+        const prevClaimed = Math.max(0, Math.floor(Number(c.earlyBirdClaimedCount ?? 0) || 0));
+        const shouldClaimEarlyBird = Boolean(options.earlyBirdApplied) && isNewStudent && c.earlyBirdEnabled;
+        targetClass = {
+            ...c,
+            studentIds: nextStudents,
+            earlyBirdClaimedCount: shouldClaimEarlyBird ? prevClaimed + 1 : prevClaimed,
+            updatedAtMs: Date.now()
+        };
         return targetClass;
     });
 

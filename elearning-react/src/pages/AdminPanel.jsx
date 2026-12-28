@@ -5,7 +5,7 @@ import { collection, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { getCourses, getSections, saveCourse, saveSection, deleteSection, seedInitialCourses } from '../services/courseService';
 import { getAllSubscriptions, getAllTransactions, createSubscription, deleteSubscription, updateSubscriptionStatus } from '../services/subscriptionService';
 import { getAllSessions, deleteSession, deleteRecurringSeries } from '../services/scheduleService';
-import { getAllClasses, createClass, updateClass, deleteClass, updateClassCompletionStatus, COURSE_MODULES, validateClassModuleSchedule, formatSlotRange } from '../services/classService';
+import { getAllClasses, createClass, updateClass, deleteClass, updateClassCompletionStatus, COURSE_MODULES, validateClassModuleSchedule, formatSlotRange, getEarlyBirdStatus, getDealStatus } from '../services/classService';
 import { calculateLetterGrade, saveStudentGrade, getAllGrades } from '../services/gradeService';
 import CalendarView from '../components/CalendarView';
 import { useAuth } from '../contexts/AuthContext';
@@ -72,7 +72,13 @@ const AdminPanel = () => {
         courseId: 'powerbi',
         sectionId: 'all',
         studentIds: [],
-        moduleSchedule: buildEmptyModuleSchedule()
+        moduleSchedule: buildEmptyModuleSchedule(),
+        earlyBirdEnabled: false,
+        earlyBirdDiscount: 50,
+        earlyBirdLimit: 5,
+        dealEnabled: false,
+        dealTitle: '',
+        dealDiscount: 100
     });
     const [autoFillConfig, setAutoFillConfig] = useState({
         startDate: '',
@@ -448,27 +454,35 @@ const AdminPanel = () => {
 
     const handleOpenCreateClassModal = (prefillDateStr = null, prefillStartTime = '18:00') => {
         setEditingClassId(null);
-        const defaultDate = prefillDateStr || (() => {
+        const validDateStr = typeof prefillDateStr === 'string' && prefillDateStr.includes('-') ? prefillDateStr : null;
+        const validStartTime = typeof prefillStartTime === 'string' && prefillStartTime.includes(':') ? prefillStartTime : '18:00';
+        const defaultDate = validDateStr || (() => {
             const tomorrow = new Date();
             tomorrow.setDate(tomorrow.getDate() + 1);
             return toLocalDateInput(tomorrow);
         })();
-        const [sh, sm] = prefillStartTime.split(':').map(Number);
+        const [sh, sm] = validStartTime.split(':').map(Number);
         const endH = String(Math.min(23, (isNaN(sh) ? 18 : sh) + 2)).padStart(2, '0');
         const endM = String(isNaN(sm) ? 0 : sm).padStart(2, '0');
         const defaultEndTime = `${endH}:${endM}`;
 
-        setAutoFillConfig({ startDate: defaultDate, startTime: prefillStartTime, endTime: defaultEndTime, cadenceDays: 7 });
+        setAutoFillConfig({ startDate: defaultDate, startTime: validStartTime, endTime: defaultEndTime, cadenceDays: 7 });
         const initialSchedule = buildEmptyModuleSchedule();
-        if (prefillDateStr) {
-            initialSchedule['module-1'] = { date: prefillDateStr, startTime: prefillStartTime, endTime: defaultEndTime };
+        if (validDateStr) {
+            initialSchedule['module-1'] = { date: validDateStr, startTime: validStartTime, endTime: defaultEndTime };
         }
         setClassFormData({
             name: '',
             courseId: 'powerbi',
             sectionId: 'all',
             studentIds: [],
-            moduleSchedule: initialSchedule
+            moduleSchedule: initialSchedule,
+            earlyBirdEnabled: false,
+            earlyBirdDiscount: 50,
+            earlyBirdLimit: 5,
+            dealEnabled: false,
+            dealTitle: '',
+            dealDiscount: 100
         });
         setStudentSearchQuery('');
         setShowClassModal(true);
@@ -499,7 +513,13 @@ const AdminPanel = () => {
             courseId: cls.courseId || 'powerbi',
             sectionId: 'all',
             studentIds: Array.isArray(cls.studentIds) ? [...cls.studentIds] : [],
-            moduleSchedule: initialSchedule
+            moduleSchedule: initialSchedule,
+            earlyBirdEnabled: Boolean(cls.earlyBirdEnabled),
+            earlyBirdDiscount: cls.earlyBirdDiscount ?? 50,
+            earlyBirdLimit: cls.earlyBirdLimit ?? 5,
+            dealEnabled: Boolean(cls.dealEnabled),
+            dealTitle: cls.dealTitle || '',
+            dealDiscount: cls.dealDiscount ?? 100
         });
         setStudentSearchQuery('');
         setShowClassModal(true);
@@ -554,12 +574,40 @@ const AdminPanel = () => {
             alert('Please enter a class name.');
             return;
         }
+        if (classFormData.earlyBirdEnabled) {
+            if (!(Number(classFormData.earlyBirdDiscount) > 0)) {
+                alert('Early Bird discount amount must be greater than $0.');
+                return;
+            }
+            if (!(Math.floor(Number(classFormData.earlyBirdLimit)) >= 1)) {
+                alert('Early Bird customer limit must be at least 1.');
+                return;
+            }
+        }
+        if (classFormData.dealEnabled) {
+            if (!classFormData.dealTitle.trim()) {
+                alert('Please enter a Deal Name (e.g. Cyber Monday Deal).');
+                return;
+            }
+            if (!(Number(classFormData.dealDiscount) > 0)) {
+                alert('Deal discount amount must be greater than $0.');
+                return;
+            }
+        }
         const validation = validateClassModuleSchedule(classFormData.moduleSchedule, classesList, editingClassId);
         if (!validation.valid) {
             const firstErr = Object.values(validation.errorsByModule)[0] || 'Please schedule all 5 modules without overlaps.';
             alert(firstErr);
             return;
         }
+        const promoConfig = {
+            earlyBirdEnabled: Boolean(classFormData.earlyBirdEnabled),
+            earlyBirdDiscount: classFormData.earlyBirdEnabled ? Math.max(0, Number(classFormData.earlyBirdDiscount) || 0) : 0,
+            earlyBirdLimit: classFormData.earlyBirdEnabled ? Math.max(0, Math.floor(Number(classFormData.earlyBirdLimit) || 0)) : 0,
+            dealEnabled: Boolean(classFormData.dealEnabled),
+            dealTitle: classFormData.dealEnabled ? classFormData.dealTitle.trim() : '',
+            dealDiscount: classFormData.dealEnabled ? Math.max(0, Number(classFormData.dealDiscount) || 0) : 0
+        };
         try {
             if (editingClassId) {
                 await updateClass(editingClassId, {
@@ -567,7 +615,8 @@ const AdminPanel = () => {
                     courseId: classFormData.courseId,
                     sectionId: 'all',
                     studentIds: classFormData.studentIds,
-                    moduleSchedule: classFormData.moduleSchedule
+                    moduleSchedule: classFormData.moduleSchedule,
+                    ...promoConfig
                 });
             } else {
                 await createClass(
@@ -575,7 +624,8 @@ const AdminPanel = () => {
                     classFormData.courseId,
                     'all',
                     classFormData.studentIds,
-                    classFormData.moduleSchedule
+                    classFormData.moduleSchedule,
+                    promoConfig
                 );
             }
             setShowClassModal(false);
@@ -995,7 +1045,7 @@ const AdminPanel = () => {
                                                 Schedule all 5 modules for each class with automatic single-tutor overlap prevention. Upcoming (not-yet-started) classes appear for students during registration.
                                             </p>
                                         </div>
-                                        <button className="admin-action-btn" onClick={handleOpenCreateClassModal}>
+                                        <button className="admin-action-btn" onClick={() => handleOpenCreateClassModal()}>
                                             <i className="fa-solid fa-calendar-plus" style={{ marginRight: '0.5rem' }}></i> Schedule New Class
                                         </button>
                                     </div>
@@ -1020,20 +1070,71 @@ const AdminPanel = () => {
                                                     const hasStarted = cls.status !== 'completed' && typeof cls.startDateMs === 'number' && cls.startDateMs <= Date.now();
                                                     return (
                                                         <tr key={cls.id}>
-                                                            <td>
+                                                            <td style={{ verticalAlign: 'top' }}>
                                                                 <strong>{cls.name}</strong>
                                                                 <div style={{ fontSize: '0.78rem', color: 'var(--text-color-light)', marginTop: '0.2rem' }}>
                                                                     {cls.courseId === 'powerbi' ? 'Power BI (5 Modules)' : cls.courseId}
                                                                 </div>
+                                                                {(() => {
+                                                                    const eb = getEarlyBirdStatus(cls);
+                                                                    const deal = getDealStatus(cls);
+                                                                    if (!eb.enabled && !deal.active) return null;
+                                                                    return (
+                                                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.3rem', marginTop: '0.35rem' }}>
+                                                                            {eb.enabled && (
+                                                                                <div
+                                                                                    style={{
+                                                                                        display: 'inline-flex',
+                                                                                        alignItems: 'center',
+                                                                                        gap: '0.3rem',
+                                                                                        padding: '0.2rem 0.6rem',
+                                                                                        borderRadius: '12px',
+                                                                                        fontSize: '0.73rem',
+                                                                                        fontWeight: 700,
+                                                                                        whiteSpace: 'nowrap',
+                                                                                        background: eb.active ? 'rgba(245, 158, 11, 0.14)' : 'rgba(148, 163, 184, 0.15)',
+                                                                                        color: eb.active ? '#f59e0b' : 'var(--text-color-light)',
+                                                                                        border: `1px solid ${eb.active ? 'rgba(245, 158, 11, 0.35)' : 'var(--border-color)'}`
+                                                                                    }}
+                                                                                >
+                                                                                    <i className="fa-solid fa-bolt"></i>
+                                                                                    {eb.active
+                                                                                        ? `Early Bird: $${eb.discount} off (${eb.remaining}/${eb.limit} left)`
+                                                                                        : `Early Bird: $${eb.discount} off (Sold out)`}
+                                                                                </div>
+                                                                            )}
+                                                                            {deal.active && (
+                                                                                <div
+                                                                                    style={{
+                                                                                        display: 'inline-flex',
+                                                                                        alignItems: 'center',
+                                                                                        gap: '0.3rem',
+                                                                                        padding: '0.2rem 0.6rem',
+                                                                                        borderRadius: '12px',
+                                                                                        fontSize: '0.73rem',
+                                                                                        fontWeight: 700,
+                                                                                        whiteSpace: 'nowrap',
+                                                                                        background: 'rgba(168, 85, 247, 0.14)',
+                                                                                        color: '#a855f7',
+                                                                                        border: '1px solid rgba(168, 85, 247, 0.35)'
+                                                                                    }}
+                                                                                >
+                                                                                    <i className="fa-solid fa-tag"></i>
+                                                                                    {deal.title}: ${deal.discount} off
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    );
+                                                                })()}
                                                             </td>
-                                                            <td>
+                                                            <td style={{ verticalAlign: 'top', minWidth: '270px' }}>
                                                                 {cls.moduleSchedule ? (
-                                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.8rem' }}>
+                                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.82rem' }}>
                                                                         {COURSE_MODULES.map(mod => {
                                                                             const slot = cls.moduleSchedule[mod.id];
                                                                             return (
-                                                                                <div key={mod.id} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                                                                                    <span style={{ fontWeight: 700, color: 'var(--primary-color)', minWidth: '34px' }}>M{mod.num}:</span>
+                                                                                <div key={mod.id} style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
+                                                                                    <span style={{ fontWeight: 700, color: 'var(--primary-color)', minWidth: '26px', flexShrink: 0 }}>M{mod.num}:</span>
                                                                                     <span style={{ color: 'var(--text-main)' }}>{formatSlotRange(slot)}</span>
                                                                                 </div>
                                                                             );
@@ -1046,12 +1147,12 @@ const AdminPanel = () => {
                                                                     </span>
                                                                 )}
                                                             </td>
-                                                            <td>
+                                                            <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
                                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                                                                     <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--primary-color)' }}>
                                                                         {studentIds.length} {studentIds.length === 1 ? 'Student' : 'Students'}
                                                                     </span>
-                                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', maxWidth: '240px' }}>
+                                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', maxWidth: '200px', whiteSpace: 'normal' }}>
                                                                         {studentIds.map(sid => (
                                                                             <span key={sid} style={{ fontSize: '0.75rem', padding: '0.15rem 0.5rem', borderRadius: '12px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>
                                                                                 {getUserDisplayName(sid)}
@@ -1060,26 +1161,26 @@ const AdminPanel = () => {
                                                                     </div>
                                                                 </div>
                                                             </td>
-                                                            <td>
+                                                            <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
                                                                 {cls.status === 'completed' ? (
-                                                                    <span className="badge completed">Completed</span>
+                                                                    <span className="badge completed" style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>Completed</span>
                                                                 ) : isUpcoming ? (
-                                                                    <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.14)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.35)' }}>
+                                                                    <span className="badge" style={{ display: 'inline-block', whiteSpace: 'nowrap', background: 'rgba(16, 185, 129, 0.14)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.35)' }}>
                                                                         Open for Registration
                                                                     </span>
                                                                 ) : hasStarted ? (
-                                                                    <span className="badge active-status">In Progress</span>
+                                                                    <span className="badge active-status" style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>In Progress</span>
                                                                 ) : (
-                                                                    <span className="badge active-status">Active</span>
+                                                                    <span className="badge active-status" style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>Active</span>
                                                                 )}
                                                             </td>
-                                                            <td>
-                                                                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                                            <td style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
+                                                                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'nowrap', alignItems: 'center' }}>
                                                                     <button
                                                                         className="admin-action-btn-small"
                                                                         onClick={() => handleStartClassLiveSession(cls)}
                                                                         title="Start Live Video Session for this Class"
-                                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem' }}
+                                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', padding: '0.38rem 0.7rem', whiteSpace: 'nowrap' }}
                                                                     >
                                                                         <i className="fa-solid fa-video"></i> Live
                                                                     </button>
@@ -1087,7 +1188,7 @@ const AdminPanel = () => {
                                                                         className="admin-action-btn-small"
                                                                         onClick={() => handleOpenEditClassModal(cls)}
                                                                         title="Edit Class / Manage Students"
-                                                                        style={{ background: 'var(--bg-alt)', color: 'var(--text-main)', border: '1px solid var(--border-color)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem' }}
+                                                                        style={{ background: 'var(--bg-alt)', color: 'var(--text-main)', border: '1px solid var(--border-color)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', padding: '0.38rem 0.7rem', whiteSpace: 'nowrap' }}
                                                                     >
                                                                         <i className="fa-solid fa-pen-to-square"></i> Edit
                                                                     </button>
@@ -1096,7 +1197,7 @@ const AdminPanel = () => {
                                                                             className="admin-action-btn-small"
                                                                             onClick={() => handleOpenGradeClassModal(cls)}
                                                                             title="Edit Student Grades for this Class"
-                                                                            style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem' }}
+                                                                            style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', padding: '0.38rem 0.7rem', whiteSpace: 'nowrap' }}
                                                                         >
                                                                             <i className="fa-solid fa-award"></i> Grades
                                                                         </button>
@@ -1104,6 +1205,7 @@ const AdminPanel = () => {
                                                                     <button
                                                                         className={`admin-status-btn ${cls.status === 'completed' ? 'reopen' : 'complete'}`}
                                                                         onClick={() => handleToggleClassStatus(cls)}
+                                                                        style={{ whiteSpace: 'nowrap', fontSize: '0.78rem', padding: '0.38rem 0.7rem' }}
                                                                         title={cls.status === 'completed' ? 'Mark Class as Active' : 'Grade & Mark Class as Completed'}
                                                                     >
                                                                         <i className={`fa-solid ${cls.status === 'completed' ? 'fa-rotate-left' : 'fa-check'}`}></i>
@@ -1112,7 +1214,7 @@ const AdminPanel = () => {
                                                                     <button
                                                                         className="admin-delete-btn"
                                                                         onClick={() => setClassToDelete(cls)}
-                                                                        style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
+                                                                        style={{ padding: '0.38rem 0.6rem', fontSize: '0.78rem' }}
                                                                         title="Delete Class"
                                                                     >
                                                                         <i className="fa-solid fa-trash"></i>
@@ -1244,6 +1346,105 @@ const AdminPanel = () => {
                                                         <option value="powerbi">Microsoft Power BI (All 5 Modules)</option>
                                                     </select>
                                                 </div>
+                                            </div>
+
+                                            {/* Early Bird Discount Configuration */}
+                                            <div style={{ padding: '0.9rem 1rem', borderRadius: '10px', background: classFormData.earlyBirdEnabled ? 'rgba(245, 158, 11, 0.08)' : 'var(--bg-alt)', border: `1px solid ${classFormData.earlyBirdEnabled ? 'rgba(245, 158, 11, 0.4)' : 'var(--border-color)'}`, marginBottom: '1rem' }}>
+                                                <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', margin: 0, fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-main)' }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={Boolean(classFormData.earlyBirdEnabled)}
+                                                        onChange={e => setClassFormData(prev => ({ ...prev, earlyBirdEnabled: e.target.checked }))}
+                                                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                                                    />
+                                                    <i className="fa-solid fa-bolt" style={{ color: '#f59e0b' }}></i>
+                                                    Enable Early Bird Discount (Entire Course)
+                                                </label>
+
+                                                {classFormData.earlyBirdEnabled && (
+                                                    <div style={{ marginTop: '0.75rem' }}>
+                                                        <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
+                                                            <div style={{ flex: '1 1 180px' }}>
+                                                                <label style={{ fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem', color: 'var(--text-main)' }}>
+                                                                    Discount Amount ($ off Full Course)
+                                                                </label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    step="1"
+                                                                    value={classFormData.earlyBirdDiscount}
+                                                                    onChange={e => setClassFormData(prev => ({ ...prev, earlyBirdDiscount: e.target.value }))}
+                                                                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                                />
+                                                            </div>
+                                                            <div style={{ flex: '1 1 180px' }}>
+                                                                <label style={{ fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem', color: 'var(--text-main)' }}>
+                                                                    First X Customers (Limit)
+                                                                </label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    step="1"
+                                                                    value={classFormData.earlyBirdLimit}
+                                                                    onChange={e => setClassFormData(prev => ({ ...prev, earlyBirdLimit: e.target.value }))}
+                                                                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                        <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.78rem', color: 'var(--text-light)' }}>
+                                                            First <strong>{Math.max(1, Math.floor(Number(classFormData.earlyBirdLimit) || 0))}</strong> students enrolling in the full course for this class automatically receive <strong>${Math.max(0, Number(classFormData.earlyBirdDiscount) || 0)} off</strong>.
+                                                        </p>
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            {/* Promotional Deal Configuration */}
+                                            <div style={{ padding: '0.9rem 1rem', borderRadius: '10px', background: classFormData.dealEnabled ? 'rgba(168, 85, 247, 0.08)' : 'var(--bg-alt)', border: `1px solid ${classFormData.dealEnabled ? 'rgba(168, 85, 247, 0.4)' : 'var(--border-color)'}`, marginBottom: '1rem' }}>
+                                                <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', margin: 0, fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-main)' }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={Boolean(classFormData.dealEnabled)}
+                                                        onChange={e => setClassFormData(prev => ({ ...prev, dealEnabled: e.target.checked }))}
+                                                        style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                                                    />
+                                                    <i className="fa-solid fa-tag" style={{ color: '#a855f7' }}></i>
+                                                    Enable Promotional Deal (e.g. Cyber Monday Deal)
+                                                </label>
+
+                                                {classFormData.dealEnabled && (
+                                                    <div style={{ marginTop: '0.75rem' }}>
+                                                        <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
+                                                            <div style={{ flex: '2 1 220px' }}>
+                                                                <label style={{ fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem', color: 'var(--text-main)' }}>
+                                                                    Deal Title
+                                                                </label>
+                                                                <input
+                                                                    type="text"
+                                                                    placeholder="e.g. Cyber Monday Deal"
+                                                                    value={classFormData.dealTitle}
+                                                                    onChange={e => setClassFormData(prev => ({ ...prev, dealTitle: e.target.value }))}
+                                                                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                                />
+                                                            </div>
+                                                            <div style={{ flex: '1 1 160px' }}>
+                                                                <label style={{ fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem', color: 'var(--text-main)' }}>
+                                                                    Discount Amount ($ off Full Course)
+                                                                </label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    step="1"
+                                                                    value={classFormData.dealDiscount}
+                                                                    onChange={e => setClassFormData(prev => ({ ...prev, dealDiscount: e.target.value }))}
+                                                                    style={{ width: '100%', padding: '0.48rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                        <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.78rem', color: 'var(--text-light)' }}>
+                                                            Shown on Pricing &amp; Checkout as <strong>{classFormData.dealTitle.trim() || 'Special Deal'} &mdash; ${Math.max(0, Number(classFormData.dealDiscount) || 0)} off</strong> the full course.
+                                                        </p>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {/* Quick Auto-Fill Bar */}

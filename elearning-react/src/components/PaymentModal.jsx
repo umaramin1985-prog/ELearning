@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import './PaymentModal.css';
 import { useAuth } from '../contexts/AuthContext';
-import { COURSE_MODULES, formatSlotRange } from '../services/classService';
+import { COURSE_MODULES, formatSlotRange, getEarlyBirdStatus, getDealStatus, getDiscountedPrice } from '../services/classService';
 
 const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, upcomingClasses = [] }) => {
     const [loading, setLoading] = useState(false);
@@ -19,6 +19,7 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
 
     const selectedClass = upcomingClasses.find(c => c.id === selectedClassId) || null;
     const isSingleModule = paymentData?.sectionId && paymentData.sectionId !== 'all';
+    const pricing = getDiscountedPrice(amount, selectedClass, paymentData?.sectionId || 'all');
 
     const handlePayment = async (e) => {
         e.preventDefault();
@@ -40,8 +41,14 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
                 },
                 body: JSON.stringify({
                     ...paymentData,
+                    amount: pricing.finalPrice,
                     classId: selectedClass.id,
                     className: selectedClass.name,
+                    earlyBirdApplied: pricing.earlyBirdApplied,
+                    earlyBirdDiscount: pricing.earlyBirdDiscount,
+                    dealApplied: pricing.dealApplied,
+                    dealTitle: pricing.dealTitle,
+                    dealDiscount: pricing.dealDiscount,
                     userId: user.uid,
                 }),
             });
@@ -79,7 +86,32 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
                 <button className="payment-modal-close" onClick={onClose}>&times;</button>
                 <h2>Secure Checkout</h2>
                 <p className="payment-description">{itemDescription}</p>
-                <div className="payment-amount">${amount}</div>
+                {pricing.discount > 0 ? (
+                    <div style={{ marginBottom: '1.25rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '1.25rem', color: 'var(--text-light)', textDecoration: 'line-through', opacity: 0.7 }}>
+                                ${pricing.basePrice}
+                            </span>
+                            <span className="payment-amount" style={{ marginBottom: 0 }}>
+                                ${pricing.finalPrice}
+                            </span>
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.4rem' }}>
+                            {pricing.dealApplied && (
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.65rem', borderRadius: '16px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(168, 85, 247, 0.14)', color: '#a855f7', border: '1px solid rgba(168, 85, 247, 0.35)' }}>
+                                    <i className="fa-solid fa-tag"></i> {pricing.dealTitle}: -${pricing.dealDiscount}
+                                </div>
+                            )}
+                            {pricing.earlyBirdApplied && (
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.65rem', borderRadius: '16px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+                                    <i className="fa-solid fa-bolt"></i> Early Bird: -${pricing.earlyBirdDiscount} ({pricing.remaining} {pricing.remaining === 1 ? 'spot' : 'spots'} left)
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                ) : (
+                    <div className="payment-amount">${pricing.finalPrice}</div>
+                )}
 
                 <div style={{ textAlign: 'left', marginBottom: '1.25rem' }}>
                     <label style={{ display: 'block', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-main)', fontSize: '0.92rem' }}>
@@ -108,11 +140,19 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
                                     fontWeight: 600
                                 }}
                             >
-                                {upcomingClasses.map(cls => (
-                                    <option key={cls.id} value={cls.id}>
-                                        {cls.name} — Starts {new Date(cls.startDateMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                                    </option>
-                                ))}
+                                {upcomingClasses.map(cls => {
+                                    const eb = getEarlyBirdStatus(cls);
+                                    const deal = getDealStatus(cls);
+                                    const tags = [];
+                                    if (!isSingleModule && deal.active) tags.push(`${deal.title} -$${deal.discount}`);
+                                    if (!isSingleModule && eb.active) tags.push(`Early Bird -$${eb.discount} (${eb.remaining} left)`);
+                                    const promoTag = tags.length > 0 ? ` • ${tags.join(' + ')}` : '';
+                                    return (
+                                        <option key={cls.id} value={cls.id}>
+                                            {cls.name} — Starts {new Date(cls.startDateMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}{promoTag}
+                                        </option>
+                                    );
+                                })}
                             </select>
 
                             {selectedClass?.moduleSchedule && (
@@ -171,7 +211,7 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
                             cursor: (loading || !selectedClass) ? 'not-allowed' : 'pointer'
                         }}
                     >
-                        {loading ? 'Processing...' : `Pay $${amount} with Stripe`}
+                        {loading ? 'Processing...' : `Pay $${pricing.finalPrice} with Stripe`}
                     </button>
                 </form>
             </div>

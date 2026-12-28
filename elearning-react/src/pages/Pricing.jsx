@@ -4,7 +4,7 @@ import SEO from '../components/SEO';
 import { useAuth } from '../contexts/AuthContext';
 import { getCourses, getSections } from '../services/courseService';
 import { getUserSubscriptions } from '../services/subscriptionService';
-import { getUpcomingClasses, COURSE_MODULES, formatSlotRange } from '../services/classService';
+import { getUpcomingClasses, COURSE_MODULES, formatSlotRange, getEarlyBirdStatus, getDealStatus, getDiscountedPrice } from '../services/classService';
 import PaymentModal from '../components/PaymentModal';
 import './Courses.css';
 
@@ -89,6 +89,19 @@ const Pricing = () => {
     const currentCourse = courses[activeTab] || { title: 'Course', overallVideoRate: 499, overallLiveRate: 999 };
     const overallVideoRate = currentCourse.overallVideoRate ?? 499;
     const overallLiveRate = currentCourse.overallLiveRate ?? 999;
+    const promoCandidates = upcomingClasses
+        .map(cls => ({
+            cls,
+            eb: getEarlyBirdStatus(cls),
+            deal: getDealStatus(cls),
+            videoPricing: getDiscountedPrice(overallVideoRate, cls, 'all'),
+            livePricing: getDiscountedPrice(overallLiveRate, cls, 'all')
+        }))
+        .filter(item => item.livePricing.discount > 0)
+        .sort((a, b) => b.livePricing.discount - a.livePricing.discount);
+    const bestPromo = promoCandidates.length > 0 ? promoCandidates[0] : null;
+    const discountedVideoRate = bestPromo ? bestPromo.videoPricing.finalPrice : overallVideoRate;
+    const discountedLiveRate = bestPromo ? bestPromo.livePricing.finalPrice : overallLiveRate;
 
     return (
         <>
@@ -166,14 +179,34 @@ const Pricing = () => {
                                     </div>
                                 ) : (
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '1rem' }}>
-                                        {upcomingClasses.map(cls => (
-                                            <div key={cls.id} style={{ padding: '1rem 1.15rem', borderRadius: '12px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)' }}>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.6rem', flexWrap: 'wrap' }}>
+                                        {upcomingClasses.map(cls => {
+                                            const eb = getEarlyBirdStatus(cls);
+                                            const deal = getDealStatus(cls);
+                                            const hasPromo = eb.active || deal.active;
+                                            return (
+                                            <div key={cls.id} style={{ padding: '1rem 1.15rem', borderRadius: '12px', background: 'var(--bg-alt)', border: `1px solid ${deal.active ? 'rgba(168, 85, 247, 0.45)' : eb.active ? 'rgba(245, 158, 11, 0.45)' : 'var(--border-color)'}` }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.45rem', flexWrap: 'wrap' }}>
                                                     <strong style={{ color: 'var(--text-main)', fontSize: '1rem' }}>{cls.name}</strong>
                                                     <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#10b981' }}>
                                                         Starts {new Date(cls.startDateMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                                                     </span>
                                                 </div>
+                                                {hasPromo && (
+                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.6rem' }}>
+                                                        {deal.active && (
+                                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.65rem', borderRadius: '16px', fontSize: '0.76rem', fontWeight: 700, background: 'rgba(168, 85, 247, 0.14)', color: '#a855f7', border: '1px solid rgba(168, 85, 247, 0.35)' }}>
+                                                                <i className="fa-solid fa-tag"></i>
+                                                                {deal.title}: ${deal.discount} OFF Full Course
+                                                            </div>
+                                                        )}
+                                                        {eb.active && (
+                                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.65rem', borderRadius: '16px', fontSize: '0.76rem', fontWeight: 700, background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+                                                                <i className="fa-solid fa-bolt"></i>
+                                                                Early Bird: ${eb.discount} OFF &bull; {eb.remaining}/{eb.limit} left
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.8rem' }}>
                                                     {COURSE_MODULES.map(mod => (
                                                         <div key={mod.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -183,7 +216,8 @@ const Pricing = () => {
                                                     ))}
                                                 </div>
                                             </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </div>
@@ -196,8 +230,35 @@ const Pricing = () => {
                                         SELF-PACED
                                     </div>
                                     <h2>Self-Paced Video</h2>
-                                    <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--text-main)', margin: '1.5rem 0' }}>
-                                        ${overallVideoRate}
+                                    <div style={{ margin: '1.35rem 0' }}>
+                                        {bestPromo ? (
+                                            <>
+                                                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: '0.65rem', flexWrap: 'wrap' }}>
+                                                    <span style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--text-light)', textDecoration: 'line-through', opacity: 0.7 }}>
+                                                        ${overallVideoRate}
+                                                    </span>
+                                                    <span style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                                                        ${discountedVideoRate}
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.4rem' }}>
+                                                    {bestPromo.deal.active && (
+                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.7rem', borderRadius: '16px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(168, 85, 247, 0.14)', color: '#a855f7', border: '1px solid rgba(168, 85, 247, 0.35)' }}>
+                                                            <i className="fa-solid fa-tag"></i> {bestPromo.deal.title}: -${bestPromo.deal.discount}
+                                                        </div>
+                                                    )}
+                                                    {bestPromo.eb.active && (
+                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.7rem', borderRadius: '16px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+                                                            <i className="fa-solid fa-bolt"></i> Early Bird: -${bestPromo.eb.discount} ({bestPromo.eb.remaining} left)
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                                                ${overallVideoRate}
+                                            </div>
+                                        )}
                                     </div>
                                     <p style={{ color: 'var(--text-light)', marginBottom: '2rem' }}>Lifetime access to all video lectures and project files.</p>
                                     <ul style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '2.5rem', flex: 1 }}>
@@ -221,8 +282,35 @@ const Pricing = () => {
                                         ★ RECOMMENDED
                                     </div>
                                     <h2>Live Coaching</h2>
-                                    <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--primary-color)', margin: '1.5rem 0' }}>
-                                        ${overallLiveRate}
+                                    <div style={{ margin: '1.35rem 0' }}>
+                                        {bestPromo ? (
+                                            <>
+                                                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: '0.65rem', flexWrap: 'wrap' }}>
+                                                    <span style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--text-light)', textDecoration: 'line-through', opacity: 0.7 }}>
+                                                        ${overallLiveRate}
+                                                    </span>
+                                                    <span style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--primary-color)' }}>
+                                                        ${discountedLiveRate}
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.4rem' }}>
+                                                    {bestPromo.deal.active && (
+                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.7rem', borderRadius: '16px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(168, 85, 247, 0.14)', color: '#a855f7', border: '1px solid rgba(168, 85, 247, 0.35)' }}>
+                                                            <i className="fa-solid fa-tag"></i> {bestPromo.deal.title}: -${bestPromo.deal.discount}
+                                                        </div>
+                                                    )}
+                                                    {bestPromo.eb.active && (
+                                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.22rem 0.7rem', borderRadius: '16px', fontSize: '0.78rem', fontWeight: 700, background: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+                                                            <i className="fa-solid fa-bolt"></i> Early Bird: -${bestPromo.eb.discount} ({bestPromo.eb.remaining} left)
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--primary-color)' }}>
+                                                ${overallLiveRate}
+                                            </div>
+                                        )}
                                     </div>
                                     <p style={{ color: 'var(--text-light)', marginBottom: '2rem' }}>Everything in Video, plus live 1-on-1 mentorship.</p>
                                     <ul style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '2.5rem', flex: 1 }}>

@@ -12,7 +12,7 @@ export default async function handler(req, res) {
 
   try {
     const stripe = new Stripe(stripeSecretKey);
-    const { amount, title, courseId, sectionId, type, userId, classId, className } = req.body;
+    const { amount, title, courseId, sectionId, type, userId, classId, className, earlyBirdApplied, earlyBirdDiscount, dealApplied, dealTitle, dealDiscount } = req.body;
     
     if (!amount || !title || !courseId || !sectionId || !type || !userId) {
         return res.status(400).json({ error: 'Missing required parameters' });
@@ -44,7 +44,12 @@ export default async function handler(req, res) {
         type,
         userId,
         classId: classId || '',
-        className: className || ''
+        className: className || '',
+        earlyBirdApplied: earlyBirdApplied ? 'true' : 'false',
+        earlyBirdDiscount: String(Number(earlyBirdDiscount) || 0),
+        dealApplied: dealApplied ? 'true' : 'false',
+        dealTitle: dealTitle || '',
+        dealDiscount: String(Number(dealDiscount) || 0)
       }
     });
 

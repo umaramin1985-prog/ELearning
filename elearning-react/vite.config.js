@@ -286,6 +286,11 @@ export default defineConfig({
                 userId: session.metadata?.userId || null,
                 classId: session.metadata?.classId || null,
                 className: session.metadata?.className || null,
+                earlyBirdApplied: session.metadata?.earlyBirdApplied === 'true',
+                earlyBirdDiscount: Number(session.metadata?.earlyBirdDiscount || 0),
+                dealApplied: session.metadata?.dealApplied === 'true',
+                dealTitle: session.metadata?.dealTitle || '',
+                dealDiscount: Number(session.metadata?.dealDiscount || 0),
                 amount: typeof session.amount_total === 'number' ? session.amount_total / 100 : 0,
               }));
             }
@@ -331,7 +336,12 @@ export default defineConfig({
                                 type: parsedBody.type,
                                 userId: parsedBody.userId,
                                 classId: parsedBody.classId || '',
-                                className: parsedBody.className || ''
+                                className: parsedBody.className || '',
+                                earlyBirdApplied: parsedBody.earlyBirdApplied ? 'true' : 'false',
+                                earlyBirdDiscount: String(Number(parsedBody.earlyBirdDiscount) || 0),
+                                dealApplied: parsedBody.dealApplied ? 'true' : 'false',
+                                dealTitle: parsedBody.dealTitle || '',
+                                dealDiscount: String(Number(parsedBody.dealDiscount) || 0)
                             }
                         });
                         

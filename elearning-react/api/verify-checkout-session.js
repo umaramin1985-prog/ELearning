@@ -31,6 +31,11 @@ export default async function handler(req, res) {
       userId: session.metadata?.userId || null,
       classId: session.metadata?.classId || null,
       className: session.metadata?.className || null,
+      earlyBirdApplied: session.metadata?.earlyBirdApplied === 'true',
+      earlyBirdDiscount: Number(session.metadata?.earlyBirdDiscount || 0),
+      dealApplied: session.metadata?.dealApplied === 'true',
+      dealTitle: session.metadata?.dealTitle || '',
+      dealDiscount: Number(session.metadata?.dealDiscount || 0),
       amount: typeof session.amount_total === 'number' ? session.amount_total / 100 : 0,
     });
   } catch (err) {

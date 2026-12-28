@@ -263,12 +263,19 @@ const Courses = () => {
                         'stripe',
                         {
                             classId: verified.classId || null,
-                            className: verified.className || null
+                            className: verified.className || null,
+                            earlyBirdApplied: Boolean(verified.earlyBirdApplied),
+                            earlyBirdDiscount: Number(verified.earlyBirdDiscount || 0),
+                            dealApplied: Boolean(verified.dealApplied),
+                            dealTitle: verified.dealTitle || '',
+                            dealDiscount: Number(verified.dealDiscount || 0)
                         }
                     );
 
                     if (verified.classId) {
-                        await enrollStudentInClass(verified.classId, user.uid, verified.courseId, verified.sectionId);
+                        await enrollStudentInClass(verified.classId, user.uid, verified.courseId, verified.sectionId, {
+                            earlyBirdApplied: Boolean(verified.earlyBirdApplied)
+                        });
                     }
 
                     sessionStorage.setItem(`processed_stripe_${sessionId}`, '1');
