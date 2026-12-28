@@ -1,5 +1,5 @@
 import { db } from '../firebase';
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
 
 export const getCourses = async () => {
     const coursesCol = collection(db, 'courses');
@@ -21,12 +21,18 @@ export const saveCourse = async (courseId, data) => {
 export const getSections = async (courseId) => {
     const sectionsCol = collection(db, `courses/${courseId}/sections`);
     const snapshot = await getDocs(sectionsCol);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    return courseId === 'powerbi' ? list.filter(s => s.id !== 'module-6') : list;
 };
 
 export const saveSection = async (courseId, sectionId, data) => {
     const sectionRef = doc(db, `courses/${courseId}/sections`, sectionId);
     await setDoc(sectionRef, data, { merge: true });
+};
+
+export const deleteSection = async (courseId, sectionId) => {
+    const sectionRef = doc(db, `courses/${courseId}/sections`, sectionId);
+    await deleteDoc(sectionRef);
 };
 
 // Seed initial data if it doesn't exist
@@ -47,7 +53,6 @@ export const seedInitialCourses = async () => {
             { id: 'module-3', title: 'Data Visualization & Storytelling', videoRate: 99, liveRate: 199, videoLink: 'https://example.com/video3' },
             { id: 'module-4', title: 'Data Modeling and Optimization', videoRate: 99, liveRate: 199, videoLink: 'https://example.com/video4' },
             { id: 'module-5', title: 'Power BI Service & Publishing', videoRate: 99, liveRate: 199, videoLink: 'https://example.com/video5' },
-            { id: 'module-6', title: 'From Raw Data to Executive Dashboards', videoRate: 99, liveRate: 199, videoLink: 'https://example.com/video6' },
         ];
 
         for (const section of sections) {

@@ -1,15 +1,16 @@
 .payment-modal-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
+    inset: 0;
     width: 100vw;
     height: 100vh;
-    background: rgba(0, 0, 0, 0.7);
+    padding: 1.5rem 1rem;
+    box-sizing: border-box;
+    background: rgba(0, 0, 0, 0.72);
     backdrop-filter: blur(5px);
     display: flex;
     justify-content: center;
     align-items: center;
-    z-index: 1000;
+    z-index: 10050;
 }
 
 .payment-modal-content {
@@ -17,9 +18,9 @@
     border: 1px solid var(--border-color);
     border-radius: 12px;
     padding: 2rem;
-    width: 90%;
+    width: 92%;
     max-width: 450px;
-    max-height: 90vh;
+    max-height: calc(100vh - 3rem);
     overflow-y: auto;
     position: relative;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);

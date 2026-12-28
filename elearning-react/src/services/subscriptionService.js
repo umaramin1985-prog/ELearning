@@ -1,7 +1,7 @@
 import { db } from '../firebase';
 import { collection, doc, addDoc, getDocs, query, where, serverTimestamp, deleteDoc, updateDoc } from 'firebase/firestore';
 
-export const createSubscription = async (userId, courseId, sectionId, type, amount, paymentMethod) => {
+export const createSubscription = async (userId, courseId, sectionId, type, amount, paymentMethod, extraData = {}) => {
     // Create subscription
     const subCol = collection(db, 'subscriptions');
     const subRef = await addDoc(subCol, {
@@ -11,6 +11,7 @@ export const createSubscription = async (userId, courseId, sectionId, type, amou
         type, // 'video' or 'live'
         amount,
         status: 'active',
+        ...extraData,
         createdAt: serverTimestamp()
     });
 

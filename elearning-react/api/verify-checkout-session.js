@@ -29,6 +29,8 @@ export default async function handler(req, res) {
       sectionId: session.metadata?.sectionId || null,
       type: session.metadata?.type || null,
       userId: session.metadata?.userId || null,
+      classId: session.metadata?.classId || null,
+      className: session.metadata?.className || null,
       amount: typeof session.amount_total === 'number' ? session.amount_total / 100 : 0,
     });
   } catch (err) {

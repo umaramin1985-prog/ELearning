@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, getDocs, deleteDoc, doc } from 'firebase/firestore';
-import { getCourses, getSections, saveCourse, saveSection, seedInitialCourses } from '../services/courseService';
+import { getCourses, getSections, saveCourse, saveSection, deleteSection, seedInitialCourses } from '../services/courseService';
 import { getAllSubscriptions, getAllTransactions, createSubscription, deleteSubscription, updateSubscriptionStatus } from '../services/subscriptionService';
-import { getAllSessions, createSession, createClassSession, deleteSession, generateRecurringDates, createRecurringSessions, deleteRecurringSeries } from '../services/scheduleService';
-import { getAllClasses, createClass, updateClass, deleteClass, updateClassCompletionStatus } from '../services/classService';
+import { getAllSessions, deleteSession, deleteRecurringSeries } from '../services/scheduleService';
+import { getAllClasses, createClass, updateClass, deleteClass, updateClassCompletionStatus, COURSE_MODULES, validateClassModuleSchedule, formatSlotRange } from '../services/classService';
 import { calculateLetterGrade, saveStudentGrade, getAllGrades } from '../services/gradeService';
 import CalendarView from '../components/CalendarView';
 import { useAuth } from '../contexts/AuthContext';
@@ -52,30 +53,33 @@ const AdminPanel = () => {
 
     // Calendar states
     const [sessions, setSessions] = useState([]);
-    const [showScheduleModal, setShowScheduleModal] = useState(false);
-    const [selectedSlot, setSelectedSlot] = useState(null);
-    const [newSessionData, setNewSessionData] = useState({
-        targetType: 'class',
-        classId: '',
-        userId: '',
-        courseId: '',
-        sectionId: '',
-        title: '',
-        date: toLocalDateInput(new Date()),
-        startTime: '09:00',
-        endTime: '10:00',
-        recurrence: 'none',
-        occurrences: 4,
-        weekdays: [new Date().getDay()]
-    });
     const [selectedSession, setSelectedSession] = useState(null);
     const [messages, setMessages] = useState([]);
 
     // Classes (Cohorts / Batches) states
+    const buildEmptyModuleSchedule = () => {
+        const sched = {};
+        COURSE_MODULES.forEach(m => {
+            sched[m.id] = { date: '', startTime: '18:00', endTime: '20:00' };
+        });
+        return sched;
+    };
     const [classesList, setClassesList] = useState([]);
     const [showClassModal, setShowClassModal] = useState(false);
     const [editingClassId, setEditingClassId] = useState(null);
-    const [classFormData, setClassFormData] = useState({ name: '', courseId: 'powerbi', sectionId: 'all', studentIds: [] });
+    const [classFormData, setClassFormData] = useState({
+        name: '',
+        courseId: 'powerbi',
+        sectionId: 'all',
+        studentIds: [],
+        moduleSchedule: buildEmptyModuleSchedule()
+    });
+    const [autoFillConfig, setAutoFillConfig] = useState({
+        startDate: '',
+        startTime: '18:00',
+        endTime: '20:00',
+        cadenceDays: 7
+    });
     const [studentSearchQuery, setStudentSearchQuery] = useState('');
     const [classToDelete, setClassToDelete] = useState(null);
 
@@ -178,6 +182,8 @@ const AdminPanel = () => {
 
     const fetchPricingData = async () => {
         await seedInitialCourses();
+        // Ensure removed Module 6 section is cleaned up from Firestore
+        await deleteSection('powerbi', 'module-6').catch(() => {});
         const coursesData = await getCourses();
         setCourses(coursesData);
         if (coursesData.length > 0) {
@@ -433,164 +439,102 @@ const AdminPanel = () => {
         const startHH = String(slotInfo.start.getHours()).padStart(2, '0');
         const startMM = String(slotInfo.start.getMinutes()).padStart(2, '0');
         const hasSpecificTime = slotInfo.action === 'select' && (slotInfo.start.getHours() !== 0 || slotInfo.start.getMinutes() !== 0);
-        setSelectedSlot(slotInfo);
-        setNewSessionData(prev => ({
-            ...prev,
-            date: clickedDate,
-            weekdays: [slotInfo.start.getDay()],
-            startTime: hasSpecificTime ? `${startHH}:${startMM}` : prev.startTime
-        }));
-        setShowScheduleModal(true);
+        handleOpenCreateClassModal(clickedDate, hasSpecificTime ? `${startHH}:${startMM}` : '18:00');
     };
 
     const handleOpenQuickSchedule = () => {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        setSelectedSlot({ start: today, end: today });
-        setNewSessionData(prev => ({
-            ...prev,
-            date: toLocalDateInput(today),
-            weekdays: [today.getDay()]
-        }));
-        setShowScheduleModal(true);
+        handleOpenCreateClassModal();
     };
 
-    const handleScheduleSession = async () => {
-        if (!newSessionData.title.trim()) {
-            alert('Please enter a session title.');
-            return;
-        }
-        if (!newSessionData.date) {
-            alert('Please select a session date.');
-            return;
-        }
-        if (newSessionData.targetType === 'class' && !newSessionData.classId) {
-            alert('Please select a class.');
-            return;
-        }
-        if (newSessionData.targetType === 'user' && !newSessionData.userId) {
-            alert('Please select a user.');
-            return;
-        }
-
-        const [startH, startM] = newSessionData.startTime.split(':').map(Number);
-        const [endH, endM] = newSessionData.endTime.split(':').map(Number);
-
-        const buildPair = (dateStr) => {
-            const [y, m, d] = dateStr.split('-').map(Number);
-            return {
-                start: new Date(y, m - 1, d, startH, startM, 0, 0),
-                end: new Date(y, m - 1, d, endH, endM, 0, 0)
-            };
-        };
-
-        const dateStrings = generateRecurringDates(
-            newSessionData.date,
-            newSessionData.recurrence,
-            newSessionData.occurrences,
-            newSessionData.weekdays
-        );
-
-        if (dateStrings.length === 0) {
-            alert('No valid dates generated for this schedule.');
-            return;
-        }
-
-        const occurrences = dateStrings.map(buildPair);
-        if (occurrences[0].end <= occurrences[0].start) {
-            alert('End time must be after start time.');
-            return;
-        }
-
-        try {
-            let targetClass = null;
-            if (newSessionData.targetType === 'class') {
-                targetClass = classesList.find(c => c.id === newSessionData.classId);
-                if (!targetClass) {
-                    alert('Selected class not found.');
-                    return;
-                }
-                if (!Array.isArray(targetClass.studentIds) || targetClass.studentIds.length === 0) {
-                    alert('This class has no students enrolled yet. Please add at least one student to the class before scheduling.');
-                    return;
-                }
-            }
-
-            if (occurrences.length > 1) {
-                await createRecurringSessions({
-                    targetType: newSessionData.targetType,
-                    userId: newSessionData.userId,
-                    classObj: targetClass,
-                    courseId: newSessionData.courseId || selectedCourse,
-                    sectionId: newSessionData.sectionId || 'all',
-                    title: newSessionData.title.trim(),
-                    occurrences,
-                    meetingLink: 'mock_zoom_link'
-                });
-            } else if (newSessionData.targetType === 'class') {
-                await createClassSession(
-                    targetClass,
-                    newSessionData.title.trim(),
-                    occurrences[0].start,
-                    occurrences[0].end,
-                    'mock_zoom_link'
-                );
-            } else {
-                await createSession(
-                    newSessionData.userId,
-                    newSessionData.courseId || selectedCourse,
-                    newSessionData.sectionId || 'all',
-                    newSessionData.title.trim(),
-                    occurrences[0].start,
-                    occurrences[0].end,
-                    'mock_zoom_link'
-                );
-            }
-
-            setShowScheduleModal(false);
-            setNewSessionData({
-                targetType: 'class',
-                classId: '',
-                userId: '',
-                courseId: '',
-                sectionId: '',
-                title: '',
-                date: toLocalDateInput(new Date()),
-                startTime: '09:00',
-                endTime: '10:00',
-                recurrence: 'none',
-                occurrences: 4,
-                weekdays: [new Date().getDay()]
-            });
-            await fetchSessionsData();
-            alert(
-                occurrences.length > 1
-                    ? `${occurrences.length} recurring sessions scheduled successfully!`
-                    : 'Session scheduled successfully!'
-            );
-        } catch (error) {
-            console.error(error);
-            alert('Failed to schedule session: ' + (error.message || 'Unknown error'));
-        }
-    };
-
-    const handleOpenCreateClassModal = () => {
+    const handleOpenCreateClassModal = (prefillDateStr = null, prefillStartTime = '18:00') => {
         setEditingClassId(null);
-        setClassFormData({ name: '', courseId: 'powerbi', sectionId: 'all', studentIds: [] });
+        const defaultDate = prefillDateStr || (() => {
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            return toLocalDateInput(tomorrow);
+        })();
+        const [sh, sm] = prefillStartTime.split(':').map(Number);
+        const endH = String(Math.min(23, (isNaN(sh) ? 18 : sh) + 2)).padStart(2, '0');
+        const endM = String(isNaN(sm) ? 0 : sm).padStart(2, '0');
+        const defaultEndTime = `${endH}:${endM}`;
+
+        setAutoFillConfig({ startDate: defaultDate, startTime: prefillStartTime, endTime: defaultEndTime, cadenceDays: 7 });
+        const initialSchedule = buildEmptyModuleSchedule();
+        if (prefillDateStr) {
+            initialSchedule['module-1'] = { date: prefillDateStr, startTime: prefillStartTime, endTime: defaultEndTime };
+        }
+        setClassFormData({
+            name: '',
+            courseId: 'powerbi',
+            sectionId: 'all',
+            studentIds: [],
+            moduleSchedule: initialSchedule
+        });
         setStudentSearchQuery('');
         setShowClassModal(true);
     };
 
     const handleOpenEditClassModal = (cls) => {
         setEditingClassId(cls.id);
+        const initialSchedule = buildEmptyModuleSchedule();
+        if (cls.moduleSchedule) {
+            COURSE_MODULES.forEach(m => {
+                if (cls.moduleSchedule[m.id]) {
+                    initialSchedule[m.id] = {
+                        date: cls.moduleSchedule[m.id].date || '',
+                        startTime: cls.moduleSchedule[m.id].startTime || '18:00',
+                        endTime: cls.moduleSchedule[m.id].endTime || '20:00'
+                    };
+                }
+            });
+        }
+        setAutoFillConfig({
+            startDate: initialSchedule['module-1'].date || toLocalDateInput(new Date()),
+            startTime: initialSchedule['module-1'].startTime || '18:00',
+            endTime: initialSchedule['module-1'].endTime || '20:00',
+            cadenceDays: 7
+        });
         setClassFormData({
             name: cls.name || '',
             courseId: cls.courseId || 'powerbi',
-            sectionId: cls.sectionId || 'all',
-            studentIds: Array.isArray(cls.studentIds) ? [...cls.studentIds] : []
+            sectionId: 'all',
+            studentIds: Array.isArray(cls.studentIds) ? [...cls.studentIds] : [],
+            moduleSchedule: initialSchedule
         });
         setStudentSearchQuery('');
         setShowClassModal(true);
+    };
+
+    const handleAutoFillModules = () => {
+        if (!autoFillConfig.startDate || !autoFillConfig.startTime || !autoFillConfig.endTime) {
+            alert('Please pick a start date, start time, and end time first.');
+            return;
+        }
+        const [y, m, d] = autoFillConfig.startDate.split('-').map(Number);
+        const step = Math.max(1, Number(autoFillConfig.cadenceDays) || 7);
+        const nextSchedule = {};
+        COURSE_MODULES.forEach((mod, idx) => {
+            const dt = new Date(y, m - 1, d + idx * step);
+            nextSchedule[mod.id] = {
+                date: toLocalDateInput(dt),
+                startTime: autoFillConfig.startTime,
+                endTime: autoFillConfig.endTime
+            };
+        });
+        setClassFormData(prev => ({ ...prev, moduleSchedule: nextSchedule }));
+    };
+
+    const handleModuleScheduleChange = (moduleId, field, value) => {
+        setClassFormData(prev => ({
+            ...prev,
+            moduleSchedule: {
+                ...prev.moduleSchedule,
+                [moduleId]: {
+                    ...(prev.moduleSchedule?.[moduleId] || { date: '', startTime: '18:00', endTime: '20:00' }),
+                    [field]: value
+                }
+            }
+        }));
     };
 
     const handleToggleStudentInClass = (studentId) => {
@@ -610,8 +554,10 @@ const AdminPanel = () => {
             alert('Please enter a class name.');
             return;
         }
-        if (classFormData.studentIds.length === 0) {
-            alert('Please select at least one student for the class.');
+        const validation = validateClassModuleSchedule(classFormData.moduleSchedule, classesList, editingClassId);
+        if (!validation.valid) {
+            const firstErr = Object.values(validation.errorsByModule)[0] || 'Please schedule all 5 modules without overlaps.';
+            alert(firstErr);
             return;
         }
         try {
@@ -619,19 +565,21 @@ const AdminPanel = () => {
                 await updateClass(editingClassId, {
                     name: classFormData.name.trim(),
                     courseId: classFormData.courseId,
-                    sectionId: classFormData.sectionId,
-                    studentIds: classFormData.studentIds
+                    sectionId: 'all',
+                    studentIds: classFormData.studentIds,
+                    moduleSchedule: classFormData.moduleSchedule
                 });
             } else {
                 await createClass(
                     classFormData.name,
                     classFormData.courseId,
-                    classFormData.sectionId,
-                    classFormData.studentIds
+                    'all',
+                    classFormData.studentIds,
+                    classFormData.moduleSchedule
                 );
             }
             setShowClassModal(false);
-            await fetchClassesData();
+            await Promise.all([fetchClassesData(), fetchSessionsData()]);
         } catch (error) {
             console.error(error);
             alert('Failed to save class: ' + error.message);
@@ -1042,13 +990,13 @@ const AdminPanel = () => {
                                 <div className="admin-table-container">
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
                                         <div>
-                                            <h2 style={{ margin: 0 }}>Classes & Student Cohorts</h2>
+                                            <h2 style={{ margin: 0 }}>Classes &amp; 5-Module Tutor Schedule</h2>
                                             <p style={{ margin: '0.3rem 0 0 0', color: 'var(--text-color-light)', fontSize: '0.9rem' }}>
-                                                Create multi-student classes to schedule group coaching sessions, launch live video rooms, or mark cohorts complete.
+                                                Schedule all 5 modules for each class with automatic single-tutor overlap prevention. Upcoming (not-yet-started) classes appear for students during registration.
                                             </p>
                                         </div>
                                         <button className="admin-action-btn" onClick={handleOpenCreateClassModal}>
-                                            <i className="fa-solid fa-plus" style={{ marginRight: '0.5rem' }}></i> Create Class
+                                            <i className="fa-solid fa-calendar-plus" style={{ marginRight: '0.5rem' }}></i> Schedule New Class
                                         </button>
                                     </div>
 
@@ -1056,34 +1004,54 @@ const AdminPanel = () => {
                                         <thead>
                                             <tr>
                                                 <th>Class Name</th>
-                                                <th>Course & Section</th>
+                                                <th>5-Module Schedule</th>
                                                 <th>Students</th>
                                                 <th>Status</th>
-                                                <th>Created</th>
                                                 <th>Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {classesList.length === 0 ? (
-                                                <tr><td colSpan="6" className="admin-no-data">No classes created yet. Click &quot;Create Class&quot; to group students together.</td></tr>
+                                                <tr><td colSpan="5" className="admin-no-data">No classes scheduled yet. Click &quot;Schedule New Class&quot; to set up a 5-module cohort.</td></tr>
                                             ) : (
                                                 classesList.map(cls => {
                                                     const studentIds = Array.isArray(cls.studentIds) ? cls.studentIds : [];
+                                                    const isUpcoming = cls.status !== 'completed' && typeof cls.startDateMs === 'number' && cls.startDateMs > Date.now();
+                                                    const hasStarted = cls.status !== 'completed' && typeof cls.startDateMs === 'number' && cls.startDateMs <= Date.now();
                                                     return (
                                                         <tr key={cls.id}>
-                                                            <td><strong>{cls.name}</strong></td>
                                                             <td>
-                                                                <div>{cls.courseId === 'powerbi' ? 'Power BI' : cls.courseId}</div>
-                                                                <span style={{ fontSize: '0.8rem', color: 'var(--text-color-light)' }}>
-                                                                    {cls.sectionId === 'all' ? 'Full Course' : cls.sectionId}
-                                                                </span>
+                                                                <strong>{cls.name}</strong>
+                                                                <div style={{ fontSize: '0.78rem', color: 'var(--text-color-light)', marginTop: '0.2rem' }}>
+                                                                    {cls.courseId === 'powerbi' ? 'Power BI (5 Modules)' : cls.courseId}
+                                                                </div>
+                                                            </td>
+                                                            <td>
+                                                                {cls.moduleSchedule ? (
+                                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.8rem' }}>
+                                                                        {COURSE_MODULES.map(mod => {
+                                                                            const slot = cls.moduleSchedule[mod.id];
+                                                                            return (
+                                                                                <div key={mod.id} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                                                                                    <span style={{ fontWeight: 700, color: 'var(--primary-color)', minWidth: '34px' }}>M{mod.num}:</span>
+                                                                                    <span style={{ color: 'var(--text-main)' }}>{formatSlotRange(slot)}</span>
+                                                                                </div>
+                                                                            );
+                                                                        })}
+                                                                    </div>
+                                                                ) : (
+                                                                    <span style={{ fontSize: '0.8rem', color: '#f59e0b' }}>
+                                                                        <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '0.3rem' }}></i>
+                                                                        No 5-module schedule set — click Edit
+                                                                    </span>
+                                                                )}
                                                             </td>
                                                             <td>
                                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                                                                     <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--primary-color)' }}>
                                                                         {studentIds.length} {studentIds.length === 1 ? 'Student' : 'Students'}
                                                                     </span>
-                                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', maxWidth: '320px' }}>
+                                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', maxWidth: '240px' }}>
                                                                         {studentIds.map(sid => (
                                                                             <span key={sid} style={{ fontSize: '0.75rem', padding: '0.15rem 0.5rem', borderRadius: '12px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>
                                                                                 {getUserDisplayName(sid)}
@@ -1093,11 +1061,18 @@ const AdminPanel = () => {
                                                                 </div>
                                                             </td>
                                                             <td>
-                                                                <span className={`badge ${cls.status === 'completed' ? 'completed' : 'active-status'}`}>
-                                                                    {cls.status === 'completed' ? 'Completed' : 'Active'}
-                                                                </span>
+                                                                {cls.status === 'completed' ? (
+                                                                    <span className="badge completed">Completed</span>
+                                                                ) : isUpcoming ? (
+                                                                    <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.14)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.35)' }}>
+                                                                        Open for Registration
+                                                                    </span>
+                                                                ) : hasStarted ? (
+                                                                    <span className="badge active-status">In Progress</span>
+                                                                ) : (
+                                                                    <span className="badge active-status">Active</span>
+                                                                )}
                                                             </td>
-                                                            <td>{cls.createdAt?.toDate ? new Date(cls.createdAt.toDate()).toLocaleDateString() : 'N/A'}</td>
                                                             <td>
                                                                 <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
                                                                     <button
@@ -1218,25 +1193,47 @@ const AdminPanel = () => {
                                         </div>
                                     </div>
                                 )}
+                            </div>
+                        )}
 
-                                {showClassModal && (
-                                    <div className="payment-modal-overlay">
-                                        <div className="payment-modal-content" style={{ maxWidth: '540px' }}>
+                                {showClassModal && (() => {
+                                    const liveValidation = validateClassModuleSchedule(classFormData.moduleSchedule, classesList, editingClassId);
+                                    const conflictCount = Object.keys(liveValidation.errorsByModule).length;
+                                    return createPortal(
+                                    <div className="payment-modal-overlay" onClick={() => setShowClassModal(false)}>
+                                        <div
+                                            className="payment-modal-content"
+                                            style={{
+                                                maxWidth: '760px',
+                                                maxHeight: 'calc(100vh - 3rem)',
+                                                padding: '1.5rem',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                overflow: 'hidden'
+                                            }}
+                                            onClick={(e) => e.stopPropagation()}
+                                            data-lenis-prevent
+                                        >
                                             <button className="payment-modal-close" onClick={() => setShowClassModal(false)}>&times;</button>
-                                            <h2>{editingClassId ? 'Edit Class' : 'Create New Class'}</h2>
-
-                                            <div className="form-group" style={{ marginBottom: '1rem' }}>
-                                                <label>Class / Cohort Name</label>
-                                                <input
-                                                    type="text"
-                                                    placeholder="e.g. Power BI Evening Cohort - Nov 2026"
-                                                    value={classFormData.name}
-                                                    onChange={e => setClassFormData({ ...classFormData, name: e.target.value })}
-                                                />
+                                            <div style={{ flexShrink: 0, paddingRight: '2rem', marginBottom: '0.9rem' }}>
+                                                <h2 style={{ marginBottom: '0.25rem', fontSize: '1.35rem' }}>{editingClassId ? 'Edit Class & 5-Module Schedule' : 'Schedule New Class (All 5 Modules)'}</h2>
+                                                <p className="payment-description" style={{ marginBottom: 0 }}>
+                                                    Set dates and times for all 5 Power BI modules. Overlapping slots across any class are automatically blocked.
+                                                </p>
                                             </div>
 
-                                            <div className="form-row" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
-                                                <div className="form-group" style={{ flex: 1 }}>
+                                            <div style={{ flex: 1, overflowY: 'auto', paddingRight: '0.35rem' }} data-lenis-prevent>
+                                            <div className="form-row" style={{ display: 'flex', gap: '1rem', marginBottom: '0.9rem', flexWrap: 'wrap' }}>
+                                                <div className="form-group" style={{ flex: '2 1 260px', marginBottom: 0 }}>
+                                                    <label>Class / Cohort Name</label>
+                                                    <input
+                                                        type="text"
+                                                        placeholder="e.g. Power BI Evening Cohort - Jan 2027"
+                                                        value={classFormData.name}
+                                                        onChange={e => setClassFormData({ ...classFormData, name: e.target.value })}
+                                                    />
+                                                </div>
+                                                <div className="form-group" style={{ flex: '1 1 160px', marginBottom: 0 }}>
                                                     <label>Course</label>
                                                     <select
                                                         className="rate-input"
@@ -1244,32 +1241,128 @@ const AdminPanel = () => {
                                                         value={classFormData.courseId}
                                                         onChange={e => setClassFormData({ ...classFormData, courseId: e.target.value })}
                                                     >
-                                                        <option value="powerbi">Power BI</option>
+                                                        <option value="powerbi">Microsoft Power BI (All 5 Modules)</option>
                                                     </select>
                                                 </div>
-                                                <div className="form-group" style={{ flex: 1 }}>
-                                                    <label>Section / Module</label>
-                                                    <select
-                                                        className="rate-input"
-                                                        style={{ maxWidth: '100%' }}
-                                                        value={classFormData.sectionId}
-                                                        onChange={e => setClassFormData({ ...classFormData, sectionId: e.target.value })}
+                                            </div>
+
+                                            {/* Quick Auto-Fill Bar */}
+                                            <div style={{ padding: '0.9rem 1rem', borderRadius: '10px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
+                                                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary-color)', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                                    <i className="fa-solid fa-wand-magic-sparkles"></i> Quick Auto-Fill All 5 Modules
+                                                </div>
+                                                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                                                    <div style={{ flex: '1 1 135px' }}>
+                                                        <label style={{ fontSize: '0.75rem', display: 'block', marginBottom: '0.2rem' }}>Module 1 Date</label>
+                                                        <input
+                                                            type="date"
+                                                            value={autoFillConfig.startDate}
+                                                            onChange={e => setAutoFillConfig(prev => ({ ...prev, startDate: e.target.value }))}
+                                                            style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                        />
+                                                    </div>
+                                                    <div style={{ flex: '0 1 105px' }}>
+                                                        <label style={{ fontSize: '0.75rem', display: 'block', marginBottom: '0.2rem' }}>Start Time</label>
+                                                        <input
+                                                            type="time"
+                                                            value={autoFillConfig.startTime}
+                                                            onChange={e => setAutoFillConfig(prev => ({ ...prev, startTime: e.target.value }))}
+                                                            style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                        />
+                                                    </div>
+                                                    <div style={{ flex: '0 1 105px' }}>
+                                                        <label style={{ fontSize: '0.75rem', display: 'block', marginBottom: '0.2rem' }}>End Time</label>
+                                                        <input
+                                                            type="time"
+                                                            value={autoFillConfig.endTime}
+                                                            onChange={e => setAutoFillConfig(prev => ({ ...prev, endTime: e.target.value }))}
+                                                            style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                        />
+                                                    </div>
+                                                    <div style={{ flex: '1 1 130px' }}>
+                                                        <label style={{ fontSize: '0.75rem', display: 'block', marginBottom: '0.2rem' }}>Spacing</label>
+                                                        <select
+                                                            value={autoFillConfig.cadenceDays}
+                                                            onChange={e => setAutoFillConfig(prev => ({ ...prev, cadenceDays: Number(e.target.value) }))}
+                                                            style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                        >
+                                                            <option value={7}>Weekly (7 days)</option>
+                                                            <option value={2}>Every 2 days</option>
+                                                            <option value={1}>Daily (consecutive)</option>
+                                                        </select>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="admin-action-btn-small"
+                                                        onClick={handleAutoFillModules}
+                                                        style={{ padding: '0.5rem 0.85rem', whiteSpace: 'nowrap' }}
                                                     >
-                                                        <option value="all">Full Course</option>
-                                                        <option value="module-1">Module 1</option>
-                                                        <option value="module-2">Module 2</option>
-                                                        <option value="module-3">Module 3</option>
-                                                        <option value="module-4">Module 4</option>
-                                                        <option value="module-5">Module 5</option>
-                                                        <option value="module-6">Module 6</option>
-                                                    </select>
+                                                        Auto-Fill
+                                                    </button>
                                                 </div>
+                                            </div>
+
+                                            {/* 5-Module Schedule Builder */}
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1.15rem' }}>
+                                                {COURSE_MODULES.map(mod => {
+                                                    const slot = classFormData.moduleSchedule?.[mod.id] || { date: '', startTime: '18:00', endTime: '20:00' };
+                                                    const errMsg = liveValidation.errorsByModule[mod.id];
+                                                    const isComplete = Boolean(slot.date && slot.startTime && slot.endTime && !errMsg);
+                                                    return (
+                                                        <div
+                                                            key={mod.id}
+                                                            style={{
+                                                                padding: '0.75rem 0.9rem',
+                                                                borderRadius: '10px',
+                                                                background: errMsg ? 'rgba(239, 68, 68, 0.08)' : isComplete ? 'rgba(16, 185, 129, 0.06)' : 'var(--bg-main)',
+                                                                border: `1px solid ${errMsg ? 'rgba(239, 68, 68, 0.45)' : isComplete ? 'rgba(16, 185, 129, 0.35)' : 'var(--border-color)'}`
+                                                            }}
+                                                        >
+                                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                                <strong style={{ fontSize: '0.88rem', color: 'var(--text-main)' }}>
+                                                                    Module {mod.num}: {mod.title}
+                                                                </strong>
+                                                                {isComplete && (
+                                                                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#10b981' }}>
+                                                                        <i className="fa-solid fa-circle-check" style={{ marginRight: '0.25rem' }}></i>No conflict
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                                                <input
+                                                                    type="date"
+                                                                    value={slot.date}
+                                                                    onChange={e => handleModuleScheduleChange(mod.id, 'date', e.target.value)}
+                                                                    style={{ flex: '1 1 150px', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                                />
+                                                                <input
+                                                                    type="time"
+                                                                    value={slot.startTime}
+                                                                    onChange={e => handleModuleScheduleChange(mod.id, 'startTime', e.target.value)}
+                                                                    style={{ flex: '0 1 125px', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                                />
+                                                                <input
+                                                                    type="time"
+                                                                    value={slot.endTime}
+                                                                    onChange={e => handleModuleScheduleChange(mod.id, 'endTime', e.target.value)}
+                                                                    style={{ flex: '0 1 125px', padding: '0.45rem 0.65rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
+                                                                />
+                                                            </div>
+                                                            {errMsg && (
+                                                                <div style={{ marginTop: '0.4rem', fontSize: '0.78rem', color: '#ef4444', fontWeight: 500 }}>
+                                                                    <i className="fa-solid fa-circle-exclamation" style={{ marginRight: '0.3rem' }}></i>
+                                                                    {errMsg}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
 
                                             <div className="form-group">
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                                                     <label style={{ margin: 0 }}>
-                                                        Assign Students ({classFormData.studentIds.length} selected)
+                                                        Pre-Assign Students (Optional &bull; {classFormData.studentIds.length} selected)
                                                     </label>
                                                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                                                         <button
@@ -1295,7 +1388,7 @@ const AdminPanel = () => {
                                                     onChange={e => setStudentSearchQuery(e.target.value)}
                                                     style={{ marginBottom: '0.6rem' }}
                                                 />
-                                                <div style={{ maxHeight: '220px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.5rem', background: 'var(--bg-main)' }}>
+                                                <div style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.5rem', background: 'var(--bg-main)' }}>
                                                     {users
                                                         .filter(u => !u.isAdmin)
                                                         .filter(u => {
@@ -1315,7 +1408,7 @@ const AdminPanel = () => {
                                                                         display: 'flex',
                                                                         alignItems: 'center',
                                                                         gap: '0.75rem',
-                                                                        padding: '0.5rem 0.6rem',
+                                                                        padding: '0.45rem 0.6rem',
                                                                         borderRadius: '6px',
                                                                         cursor: 'pointer',
                                                                         marginBottom: '0.2rem',
@@ -1330,26 +1423,43 @@ const AdminPanel = () => {
                                                                         style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                                                                     />
                                                                     <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.3 }}>
-                                                                        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{u.displayName || 'Unnamed Student'}</span>
-                                                                        <span style={{ fontSize: '0.78rem', color: 'var(--text-color-light)' }}>{u.email}</span>
+                                                                        <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{u.displayName || 'Unnamed Student'}</span>
+                                                                        <span style={{ fontSize: '0.76rem', color: 'var(--text-color-light)' }}>{u.email}</span>
                                                                     </div>
                                                                 </label>
                                                             );
                                                         })}
                                                     {users.filter(u => !u.isAdmin).length === 0 && (
-                                                        <div style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-color-light)', fontSize: '0.85rem' }}>
-                                                            No non-admin students registered yet.
+                                                        <div style={{ padding: '0.75rem', textAlign: 'center', color: 'var(--text-color-light)', fontSize: '0.85rem' }}>
+                                                            No non-admin students registered yet. Students can select this class when they register.
                                                         </div>
                                                     )}
                                                 </div>
                                             </div>
 
-                                            <button className="admin-action-btn mt-2" onClick={handleSaveClass} style={{ width: '100%' }}>
-                                                {editingClassId ? 'Save Changes' : 'Create Class'}
-                                            </button>
+                                            </div>
+
+                                            <div style={{ flexShrink: 0, paddingTop: '0.85rem', borderTop: '1px solid var(--border-color)', marginTop: '0.75rem' }}>
+                                                <button
+                                                    className="admin-action-btn"
+                                                    onClick={handleSaveClass}
+                                                    disabled={!classFormData.name.trim() || !liveValidation.valid}
+                                                    style={{
+                                                        width: '100%',
+                                                        opacity: (!classFormData.name.trim() || !liveValidation.valid) ? 0.55 : 1,
+                                                        cursor: (!classFormData.name.trim() || !liveValidation.valid) ? 'not-allowed' : 'pointer'
+                                                    }}
+                                                >
+                                                    {conflictCount > 0
+                                                        ? `Resolve ${conflictCount} Schedule ${conflictCount === 1 ? 'Issue' : 'Issues'} to Save`
+                                                        : (editingClassId ? 'Save Class & 5-Module Schedule' : 'Publish Class Schedule')}
+                                                </button>
+                                            </div>
                                         </div>
-                                    </div>
-                                )}
+                                    </div>,
+                                    document.body
+                                    );
+                                })()}
 
                                 {classToDelete && (
                                     <div className="payment-modal-overlay">
@@ -1365,8 +1475,6 @@ const AdminPanel = () => {
                                         </div>
                                     </div>
                                 )}
-                            </div>
-                        )}
 
                         {activeTab === 'pricing' && (
                             <div className="admin-pricing-container">
@@ -1648,7 +1756,6 @@ const AdminPanel = () => {
                                                     <option value="module-3">Module 3</option>
                                                     <option value="module-4">Module 4</option>
                                                     <option value="module-5">Module 5</option>
-                                                    <option value="module-6">Module 6</option>
                                                 </select>
                                             </div>
                                             <div className="form-row">
@@ -1690,7 +1797,7 @@ const AdminPanel = () => {
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.75rem' }}>
                                     <div>
                                         <h2 style={{ margin: 0 }}>Master Schedule</h2>
-                                        <p style={{ margin: '0.25rem 0 0 0' }}>Click any future date on the calendar or use the Schedule button to create a live session for a class or student.</p>
+                                        <p style={{ margin: '0.25rem 0 0 0' }}>View all scheduled 5-module classes. Click any future date to schedule a new class, or click an event to inspect or edit its schedule.</p>
                                     </div>
                                     <button
                                         type="button"
@@ -1698,7 +1805,7 @@ const AdminPanel = () => {
                                         onClick={handleOpenQuickSchedule}
                                     >
                                         <i className="fa-solid fa-calendar-plus" style={{ marginRight: '0.45rem' }}></i>
-                                        + Schedule Session
+                                        Schedule New Class (5 Modules)
                                     </button>
                                 </div>
                                 <CalendarView 
@@ -1708,16 +1815,16 @@ const AdminPanel = () => {
                                     onSelectEvent={(event) => setSelectedSession(event)}
                                 />
                                 
-                                {selectedSession && (
-                                    <div className="payment-modal-overlay">
-                                        <div className="payment-modal-content" style={{textAlign: 'center'}}>
+                                {selectedSession && createPortal(
+                                    <div className="payment-modal-overlay" onClick={() => setSelectedSession(null)}>
+                                        <div className="payment-modal-content" style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()} data-lenis-prevent>
                                             <button className="payment-modal-close" onClick={() => setSelectedSession(null)}>&times;</button>
                                             <h2>Manage Session</h2>
                                             <p className="payment-description" style={{marginBottom: '1rem'}}>
                                                 <strong>{selectedSession.title}</strong><br/>
                                                 {selectedSession.classId ? (
                                                     <>
-                                                        Class: <strong>{selectedSession.className}</strong> ({Array.isArray(selectedSession.studentIds) ? selectedSession.studentIds.length : 0} students)<br/>
+                                                        Class: <strong>{selectedSession.className}</strong> ({Array.isArray(selectedSession.studentIds) ? selectedSession.studentIds.filter(id => id !== '__class_placeholder__').length : 0} students)<br/>
                                                     </>
                                                 ) : (
                                                     <>
@@ -1727,6 +1834,22 @@ const AdminPanel = () => {
                                                 {selectedSession.start.toLocaleString()} - {selectedSession.end.toLocaleString()}
                                             </p>
                                             <div className="form-row mt-2" style={{gap: '0.75rem', display: 'flex', justifyContent: 'center', flexWrap: 'wrap'}}>
+                                                {selectedSession.classId && (() => {
+                                                    const matchingClass = classesList.find(c => c.id === selectedSession.classId);
+                                                    if (!matchingClass) return null;
+                                                    return (
+                                                        <button
+                                                            className="admin-action-btn"
+                                                            onClick={() => {
+                                                                setSelectedSession(null);
+                                                                handleOpenEditClassModal(matchingClass);
+                                                            }}
+                                                        >
+                                                            <i className="fa-solid fa-pen-to-square" style={{ marginRight: '0.35rem' }}></i>
+                                                            Edit Class Schedule
+                                                        </button>
+                                                    );
+                                                })()}
                                                 <button className="admin-action-btn" onClick={handleDeleteSession} style={{background: '#ef4444'}}>Delete This Session</button>
                                                 {selectedSession.recurrenceGroupId && (
                                                     <button className="admin-action-btn" onClick={handleDeleteSeries} style={{background: '#b91c1c'}}>Delete Entire Series</button>
@@ -1734,223 +1857,8 @@ const AdminPanel = () => {
                                                 <button className="admin-action-btn" onClick={() => setSelectedSession(null)} style={{background: 'gray'}}>Close</button>
                                             </div>
                                         </div>
-                                    </div>
-                                )}
-                                
-                                {showScheduleModal && (
-                                    <div className="payment-modal-overlay">
-                                        <div className="payment-modal-content">
-                                            <button className="payment-modal-close" onClick={() => setShowScheduleModal(false)}>&times;</button>
-                                            <h2>Schedule Session</h2>
-                                            <p style={{ color: 'var(--text-light)', fontSize: '0.9rem', marginBottom: '1rem' }}>
-                                                {newSessionData.date || toLocalDateInput(selectedSlot?.start)} &bull; {newSessionData.startTime} to {newSessionData.endTime}
-                                            </p>
-                                            
-                                            <div className="form-group" style={{ marginBottom: '1rem' }}>
-                                                <label>Schedule For</label>
-                                                <div style={{ display: 'flex', gap: '0.75rem' }}>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setNewSessionData({ ...newSessionData, targetType: 'class' })}
-                                                        style={{
-                                                            flex: 1,
-                                                            padding: '0.6rem',
-                                                            borderRadius: '6px',
-                                                            border: '1px solid var(--border-color)',
-                                                            background: newSessionData.targetType === 'class' ? 'var(--primary-color)' : 'var(--bg-main)',
-                                                            color: newSessionData.targetType === 'class' ? 'white' : 'var(--text-main)',
-                                                            fontWeight: 600,
-                                                            cursor: 'pointer'
-                                                        }}
-                                                    >
-                                                        <i className="fa-solid fa-users" style={{ marginRight: '0.4rem' }}></i> Entire Class
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setNewSessionData({ ...newSessionData, targetType: 'user' })}
-                                                        style={{
-                                                            flex: 1,
-                                                            padding: '0.6rem',
-                                                            borderRadius: '6px',
-                                                            border: '1px solid var(--border-color)',
-                                                            background: newSessionData.targetType === 'user' ? 'var(--primary-color)' : 'var(--bg-main)',
-                                                            color: newSessionData.targetType === 'user' ? 'white' : 'var(--text-main)',
-                                                            fontWeight: 600,
-                                                            cursor: 'pointer'
-                                                        }}
-                                                    >
-                                                        <i className="fa-solid fa-user" style={{ marginRight: '0.4rem' }}></i> Single Student
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            <div className="form-group">
-                                                <label>Title</label>
-                                                <input type="text" value={newSessionData.title} onChange={e => setNewSessionData({...newSessionData, title: e.target.value})} placeholder="e.g. Power BI Live Workshop" style={{width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)'}} />
-                                            </div>
-
-                                            {newSessionData.targetType === 'class' ? (
-                                                <div className="form-group">
-                                                    <label>Select Class</label>
-                                                    <select
-                                                        style={{width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)'}}
-                                                        value={newSessionData.classId}
-                                                        onChange={e => {
-                                                            const cls = classesList.find(c => c.id === e.target.value);
-                                                            setNewSessionData({
-                                                                ...newSessionData,
-                                                                classId: e.target.value,
-                                                                title: newSessionData.title || (cls ? `${cls.name} Coaching Session` : '')
-                                                            });
-                                                        }}
-                                                    >
-                                                        <option value="">-- Select Class --</option>
-                                                        {classesList.map(cls => (
-                                                            <option key={cls.id} value={cls.id}>
-                                                                {cls.name} ({Array.isArray(cls.studentIds) ? cls.studentIds.length : 0} students)
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                    {classesList.length === 0 && (
-                                                        <p style={{ margin: '0.45rem 0 0 0', fontSize: '0.82rem', color: 'var(--accent-color)' }}>
-                                                            No classes found. Create a class in <strong>Students &amp; Cohorts → Classes</strong> or switch to <strong>Single Student</strong>.
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            ) : (
-                                                <div className="form-group">
-                                                    <label>Select User</label>
-                                                    <select style={{width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)'}} value={newSessionData.userId} onChange={e => setNewSessionData({...newSessionData, userId: e.target.value})}>
-                                                        <option value="">-- Select User --</option>
-                                                        {users.filter(u => !u.isAdmin).map(u => (
-                                                            <option key={u.id} value={u.id}>{u.displayName ? `${u.displayName} (${u.email})` : u.email}</option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                            )}
-
-                                            <div className="form-row" style={{ display: 'flex', gap: '1rem' }}>
-                                                <div className="form-group" style={{ flex: 1 }}>
-                                                    <label>Start Date</label>
-                                                    <input
-                                                        type="date"
-                                                        min={toLocalDateInput(new Date())}
-                                                        value={newSessionData.date}
-                                                        onChange={e => {
-                                                            const val = e.target.value;
-                                                            const [y, m, d] = val ? val.split('-').map(Number) : [];
-                                                            const dayIdx = y ? new Date(y, m - 1, d).getDay() : null;
-                                                            setNewSessionData(prev => ({
-                                                                ...prev,
-                                                                date: val,
-                                                                weekdays: prev.weekdays.length <= 1 && dayIdx !== null ? [dayIdx] : prev.weekdays
-                                                            }));
-                                                        }}
-                                                        style={{ width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                                    />
-                                                </div>
-                                                <div className="form-group" style={{ flex: 1 }}>
-                                                    <label>Repeat</label>
-                                                    <select
-                                                        value={newSessionData.recurrence}
-                                                        onChange={e => setNewSessionData({ ...newSessionData, recurrence: e.target.value })}
-                                                        style={{ width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                                    >
-                                                        <option value="none">Does not repeat</option>
-                                                        <option value="daily">Daily</option>
-                                                        <option value="weekly">Weekly</option>
-                                                        <option value="biweekly">Every 2 Weeks</option>
-                                                        <option value="monthly">Monthly</option>
-                                                    </select>
-                                                </div>
-                                            </div>
-
-                                            {newSessionData.recurrence !== 'none' && (
-                                                <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-                                                    <div className="form-group" style={{ marginBottom: newSessionData.recurrence === 'weekly' ? '0.75rem' : '0.5rem' }}>
-                                                        <label>Number of Sessions</label>
-                                                        <input
-                                                            type="number"
-                                                            min="2"
-                                                            max="52"
-                                                            value={newSessionData.occurrences}
-                                                            onChange={e => setNewSessionData({ ...newSessionData, occurrences: Math.min(52, Math.max(2, Number(e.target.value) || 2)) })}
-                                                            style={{ width: '100%', padding: '0.65rem 0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                                        />
-                                                    </div>
-
-                                                    {newSessionData.recurrence === 'weekly' && (
-                                                        <div className="form-group" style={{ marginBottom: '0.65rem' }}>
-                                                            <label style={{ display: 'block', marginBottom: '0.4rem' }}>Repeat On Days</label>
-                                                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                                                                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dayLabel, dayIdx) => {
-                                                                    const selected = newSessionData.weekdays.includes(dayIdx);
-                                                                    return (
-                                                                        <button
-                                                                            key={dayLabel}
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                setNewSessionData(prev => {
-                                                                                    const exists = prev.weekdays.includes(dayIdx);
-                                                                                    const next = exists
-                                                                                        ? prev.weekdays.filter(d => d !== dayIdx)
-                                                                                        : [...prev.weekdays, dayIdx].sort((a, b) => a - b);
-                                                                                    return { ...prev, weekdays: next.length > 0 ? next : [dayIdx] };
-                                                                                });
-                                                                            }}
-                                                                            style={{
-                                                                                padding: '0.35rem 0.65rem',
-                                                                                borderRadius: '6px',
-                                                                                border: '1px solid var(--border-color)',
-                                                                                background: selected ? 'var(--primary-color)' : 'var(--bg-main)',
-                                                                                color: selected ? '#fff' : 'var(--text-main)',
-                                                                                fontSize: '0.8rem',
-                                                                                fontWeight: 600,
-                                                                                cursor: 'pointer'
-                                                                            }}
-                                                                        >
-                                                                            {dayLabel}
-                                                                        </button>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                        </div>
-                                                    )}
-
-                                                    {(() => {
-                                                        const previewDates = generateRecurringDates(
-                                                            newSessionData.date,
-                                                            newSessionData.recurrence,
-                                                            newSessionData.occurrences,
-                                                            newSessionData.weekdays
-                                                        );
-                                                        const shown = previewDates.slice(0, 6).map(d => {
-                                                            const [y, m, dd] = d.split('-').map(Number);
-                                                            return new Date(y, m - 1, dd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-                                                        });
-                                                        return (
-                                                            <div style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
-                                                                Will schedule <strong>{previewDates.length}</strong> sessions: {shown.join(', ')}{previewDates.length > 6 ? `, +${previewDates.length - 6} more` : ''}
-                                                            </div>
-                                                        );
-                                                    })()}
-                                                </div>
-                                            )}
-
-                                            <div className="form-row" style={{ display: 'flex', gap: '1rem' }}>
-                                                <div className="form-group" style={{ flex: 1 }}>
-                                                    <label>Start Time</label>
-                                                    <input type="time" style={{width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)'}} value={newSessionData.startTime} onChange={e => setNewSessionData({...newSessionData, startTime: e.target.value})} />
-                                                </div>
-                                                <div className="form-group" style={{ flex: 1 }}>
-                                                    <label>End Time</label>
-                                                    <input type="time" style={{width: '100%', padding: '0.8rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)'}} value={newSessionData.endTime} onChange={e => setNewSessionData({...newSessionData, endTime: e.target.value})} />
-                                                </div>
-                                            </div>
-                                            
-                                            <button className="admin-action-btn mt-2" onClick={handleScheduleSession} style={{width: '100%'}}>Schedule</button>
-                                        </div>
-                                    </div>
+                                    </div>,
+                                    document.body
                                 )}
                             </div>
                         )}

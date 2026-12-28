@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getCourses, getSections } from '../services/courseService';
 import { createSubscription, getUserSubscriptions } from '../services/subscriptionService';
 import { getUserSessions, createSession, deleteSession } from '../services/scheduleService';
-import { getUserClasses } from '../services/classService';
+import { getUserClasses, enrollStudentInClass } from '../services/classService';
 import { getUserGrades, calculateLetterGrade } from '../services/gradeService';
 import CalendarView from '../components/CalendarView';
 import ScheduleModal from '../components/ScheduleModal';
@@ -27,7 +27,8 @@ const DEFAULT_ASSIGNMENT_FILES = [
     { name: 'Assignment No 01.16.xlsx', size: 255102 },
     { name: 'Assignment No 01.17.xlsx', size: 106227 },
     { name: 'Assignment No 01.18.xlsx', size: 164377 },
-    { name: 'DAX Assignment.xlsx', size: 18194007 }
+    { name: 'DAX Assignment.xlsx', size: 18194007 },
+    { name: 'Data Visual-StoryTelling.xlsx', size: 18194007 }
 ];
 
 const ALL_ASSIGNMENT_FILES = (
@@ -259,15 +260,35 @@ const Courses = () => {
                         verified.sectionId,
                         verified.type,
                         verified.amount,
-                        'stripe'
+                        'stripe',
+                        {
+                            classId: verified.classId || null,
+                            className: verified.className || null
+                        }
                     );
+
+                    if (verified.classId) {
+                        await enrollStudentInClass(verified.classId, user.uid, verified.courseId, verified.sectionId);
+                    }
 
                     sessionStorage.setItem(`processed_stripe_${sessionId}`, '1');
                     window.history.replaceState(null, '', window.location.pathname + window.location.hash);
 
-                    const subs = await getUserSubscriptions(user.uid);
+                    const [subs, cls, sess] = await Promise.all([
+                        getUserSubscriptions(user.uid),
+                        getUserClasses(user.uid),
+                        getUserSessions(user.uid)
+                    ]);
                     setUserSubscriptions(subs);
-                    alert('Successfully subscribed to the course!');
+                    setUserClasses(cls);
+                    setUserSessions(sess.map(s => ({
+                        ...s,
+                        start: s.startTime?.toDate ? s.startTime.toDate() : new Date(s.startTime),
+                        end: s.endTime?.toDate ? s.endTime.toDate() : new Date(s.endTime),
+                    })));
+                    alert(verified.className
+                        ? `Successfully subscribed and enrolled in "${verified.className}"!`
+                        : 'Successfully subscribed to the course!');
 
                     if (verified.type === 'video' && verified.sectionId !== 'all') {
                         const list = sectionsRef.current.length > 0 ? sectionsRef.current : await getSections(verified.courseId);
@@ -318,12 +339,25 @@ const Courses = () => {
         if (moduleId === 'module-2') {
             return ALL_ASSIGNMENT_FILES.filter(f => f.name.toLowerCase().startsWith('dax assignment'));
         }
+        if (moduleId === 'module-3') {
+            return ALL_ASSIGNMENT_FILES.filter(f => f.name.toLowerCase().startsWith('data visual'));
+        }
         return [];
     };
 
     const canAccessAssignments = (moduleId) => {
         if (!user) return false;
         return isEnrolled(moduleId) || isCompleted(moduleId) || isAdmin;
+    };
+
+    const canAccessCapstoneProjects = () => {
+        if (!user) return false;
+        if (isAdmin) return true;
+        return (
+            userSubscriptions.some(sub => sub.courseId === activeTab) ||
+            userClasses.some(cls => cls.courseId === activeTab) ||
+            userGrades.some(g => g.courseId === activeTab)
+        );
     };
 
     // Capstone project tree for a module, only for students subscribed to that module or the full course (and admins)
@@ -870,6 +904,7 @@ const Courses = () => {
                                                             <br />Information hierarchy and cognitive load
                                                             <br />Consistency across tools like Power BI and Tableau.
                                                         </div>
+                                                        {renderModuleAssignments('module-3')}
                                                         {renderModuleProjects('module-3', 'Module 3 Projects')}
 
 
@@ -929,33 +964,59 @@ const Courses = () => {
                                                 )}
                                             </div>
 
-                                            {/* Module 6 */}
-                                            <div className={`module-card ${expandedModules['module-6'] ? 'is-expanded' : ''}`} style={{ padding: expandedModules['module-6'] ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
-                                                {renderModuleHeader(6, "From Raw Data to Executive Dashboards", "module-6")}
-                                                {expandedModules['module-6'] && (
-                                                    <div className="module-content fade-in">
-                                                        <div className="module-image-container">
-                                                            <img src="/images/modules/mod_6_dark.webp" alt="Executive Dashboards" className="module-image show-dark" width="400" height="250" />
-                                                            <img src="/images/modules/mod_6_light.webp" alt="Executive Dashboards" className="module-image show-light" width="400" height="250" />
+                                            {/* Capstone Projects (preserved from former Module 6) */}
+                                            {(() => {
+                                                const capstoneTree = PROJECT_TREE['powerbi']?.['module-6'];
+                                                if (!capstoneTree || !canAccessCapstoneProjects()) return null;
+                                                const isCapstoneExpanded = Boolean(expandedModules['capstone-projects']);
+                                                return (
+                                                    <div className={`module-card ${isCapstoneExpanded ? 'is-expanded' : ''}`} style={{ padding: isCapstoneExpanded ? 'clamp(1.25rem, 3vw, 2.5rem)' : '1.25rem clamp(1rem, 3vw, 2.5rem)' }}>
+                                                        <div
+                                                            className="module-header"
+                                                            role="button"
+                                                            tabIndex={0}
+                                                            aria-expanded={isCapstoneExpanded}
+                                                            style={{
+                                                                justifyContent: 'space-between',
+                                                                paddingBottom: isCapstoneExpanded ? '1.25rem' : '0',
+                                                                marginBottom: isCapstoneExpanded ? '1.5rem' : '0',
+                                                                borderBottom: isCapstoneExpanded ? '1px solid var(--border-color)' : 'none',
+                                                                cursor: 'pointer',
+                                                                userSelect: 'none'
+                                                            }}
+                                                            onClick={() => toggleModule('capstone-projects')}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                                    e.preventDefault();
+                                                                    toggleModule('capstone-projects');
+                                                                }
+                                                            }}
+                                                        >
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'clamp(0.75rem, 2vw, 1.5rem)', flex: 1, minWidth: 0 }}>
+                                                                <span className="module-number" style={{ fontSize: '1.15rem' }}>
+                                                                    <i className="fa-solid fa-diagram-project" aria-hidden="true"></i>
+                                                                </span>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', flex: 1, minWidth: 0 }}>
+                                                                    <h3 style={{ margin: 0 }}>Capstone Projects</h3>
+                                                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.25rem 0.65rem', borderRadius: '20px', fontSize: '0.78rem', fontWeight: 600, background: 'rgba(232, 163, 23, 0.14)', color: '#d97706', border: '1px solid rgba(232, 163, 23, 0.35)' }}>
+                                                                        <i className="fa-solid fa-folder-tree"></i> {capstoneTree.fileCount} Project {capstoneTree.fileCount === 1 ? 'File' : 'Files'}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                            <i
+                                                                className={`fa-solid fa-chevron-${isCapstoneExpanded ? 'up' : 'down'}`}
+                                                                style={{ fontSize: '1.2rem', color: 'var(--primary-color)', marginLeft: '0.75rem', flexShrink: 0, transition: 'transform 0.2s ease' }}
+                                                                aria-hidden="true"
+                                                            ></i>
                                                         </div>
-                                                        <p className="module-intro-text">
-                                                            Turn theory into practice through a comprehensive end-to-end project. Learn how to transform raw business data into executive-ready dashboard by combining data preparation, modeling, analytics, visualization, and storytelling techniques into insights that drive strategy in business decisions.
-                                                        </p>
-                                                        <h4 style={{ marginBottom: '1rem' }}>Key Topics:</h4>
-                                                        <ul>
-                                                            <li><strong>Business Requirements Analysis and KPI Definition</strong></li>
-                                                            <li><strong>Master Data Creation and Data Source Integration</strong></li>
-                                                            <li><strong>Dataset Architecture & Data Mapping</strong></li>
-                                                            <li><strong>Executive Dashboard Design & Report Development</strong></li>
-                                                            <li><strong>End-to-End Business Intelligence Project</strong></li>
-                                                            <li><strong>Presenting Insights to Stakeholders</strong></li>
-                                                        </ul>
-                                                        {renderModuleProjects('module-6', 'Module 6 Projects')}
-
-
+                                                        {isCapstoneExpanded && (
+                                                            <div className="fade-in">
+                                                                <ProjectExplorer key="powerbi-capstone" tree={capstoneTree} />
+                                                            </div>
+                                                        )}
                                                     </div>
-                                                )}
-                                            </div>
+                                                );
+                                            })()}
 
                                         </div>
 

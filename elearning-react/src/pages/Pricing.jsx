@@ -4,6 +4,7 @@ import SEO from '../components/SEO';
 import { useAuth } from '../contexts/AuthContext';
 import { getCourses, getSections } from '../services/courseService';
 import { getUserSubscriptions } from '../services/subscriptionService';
+import { getUpcomingClasses, COURSE_MODULES, formatSlotRange } from '../services/classService';
 import PaymentModal from '../components/PaymentModal';
 import './Courses.css';
 
@@ -16,6 +17,7 @@ const Pricing = () => {
     const [courses, setCourses] = useState({});
     const [sections, setSections] = useState([]);
     const [userSubscriptions, setUserSubscriptions] = useState([]);
+    const [upcomingClasses, setUpcomingClasses] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [isPaymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -38,9 +40,13 @@ const Pricing = () => {
                 courseData.forEach(c => courseMap[c.id] = c);
                 setCourses(courseMap);
 
-                const courseSections = await getSections(activeTab);
+                const [courseSections, upcoming] = await Promise.all([
+                    getSections(activeTab),
+                    getUpcomingClasses(activeTab)
+                ]);
                 courseSections.sort((a, b) => a.id.localeCompare(b.id));
                 setSections(courseSections);
+                setUpcomingClasses(upcoming);
 
                 if (user) {
                     const subs = await getUserSubscriptions(user.uid);
@@ -86,14 +92,14 @@ const Pricing = () => {
 
     return (
         <>
-            <SEO 
+            <SEO
                 title="Course Pricing | YYZ Data Matrix"
                 description="Invest in your future with our Business Intelligence tracks."
             />
             <section className="section bg-light" style={{ padding: 'clamp(7.5rem, 11vw, 9rem) 0 4rem 0', minHeight: '80vh' }}>
                 <div className="container" style={{ maxWidth: '1000px' }}>
                     <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-                        <h1 style={{ fontSize: 'clamp(1.85rem, 5vw, 3rem)', color: 'var(--primary-color)', marginBottom: '0.75rem' }}>Invest in Your Data Career</h1>
+                        <h1 style={{ fontSize: 'clamp(1.85rem, 5vw, 3rem)', color: 'var(--primary-color)', marginBottom: '0.75rem' }}>Invest in Yourself</h1>
                         <p style={{ fontSize: 'clamp(1rem, 2.5vw, 1.2rem)', color: 'var(--text-light)' }}>Choose the learning style that fits you best.</p>
                     </div>
 
@@ -137,6 +143,51 @@ const Pricing = () => {
                         </div>
                     ) : (
                         <>
+                            {/* Upcoming Class Schedules Open for Registration */}
+                            <div className="glass-panel" style={{ padding: '1.5rem', marginBottom: '2.5rem', border: '1px solid var(--border-color)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+                                    <div>
+                                        <h3 style={{ margin: 0, color: 'var(--secondary-color)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                            <i className="fa-solid fa-calendar-days" style={{ color: 'var(--primary-color)' }}></i>
+                                            Upcoming Classes Open for Registration
+                                        </h3>
+                                        <p style={{ margin: '0.25rem 0 0 0', color: 'var(--text-light)', fontSize: '0.9rem' }}>
+                                            All 5 modules are scheduled in advance with our instructor. You will select one of these upcoming classes at checkout.
+                                        </p>
+                                    </div>
+                                    <span style={{ padding: '0.25rem 0.75rem', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 700, background: upcomingClasses.length > 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.14)', color: upcomingClasses.length > 0 ? '#10b981' : '#f59e0b' }}>
+                                        {upcomingClasses.length} {upcomingClasses.length === 1 ? 'Class' : 'Classes'} Available
+                                    </span>
+                                </div>
+
+                                {upcomingClasses.length === 0 ? (
+                                    <div style={{ padding: '1rem', borderRadius: '10px', background: 'var(--bg-alt)', color: 'var(--text-light)', fontSize: '0.9rem' }}>
+                                        No upcoming cohorts are currently open for registration. Please check back soon or contact us for the next start date.
+                                    </div>
+                                ) : (
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '1rem' }}>
+                                        {upcomingClasses.map(cls => (
+                                            <div key={cls.id} style={{ padding: '1rem 1.15rem', borderRadius: '12px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.6rem', flexWrap: 'wrap' }}>
+                                                    <strong style={{ color: 'var(--text-main)', fontSize: '1rem' }}>{cls.name}</strong>
+                                                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#10b981' }}>
+                                                        Starts {new Date(cls.startDateMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.8rem' }}>
+                                                    {COURSE_MODULES.map(mod => (
+                                                        <div key={mod.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                            <span style={{ fontWeight: 600, color: 'var(--primary-color)' }}>Module {mod.num}</span>
+                                                            <span style={{ color: 'var(--text-light)' }}>{formatSlotRange(cls.moduleSchedule?.[mod.id])}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
                             <h2 style={{ textAlign: 'center', marginBottom: '1rem', color: 'var(--secondary-color)' }}>Full Course Bundles</h2>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '2rem', marginTop: '2rem', paddingBottom: '2rem' }}>
                                 {/* Video Tier */}
@@ -194,7 +245,7 @@ const Pricing = () => {
                             <div style={{ marginTop: '5rem' }}>
                                 <h2 style={{ textAlign: 'center', marginBottom: '1rem', color: 'var(--secondary-color)' }}>Individual Module Pricing</h2>
                                 <p style={{ textAlign: 'center', color: 'var(--text-light)', marginBottom: '3rem' }}>Prefer to learn piecemeal? Purchase individual modules to suit your specific needs.</p>
-                                
+
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
                                     {sections.length > 0 ? sections.map((section, idx) => (
                                         <div key={section.id} className="glass-panel" style={{ padding: 'clamp(1.2rem, 3vw, 1.5rem) clamp(1.2rem, 3vw, 2rem)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
@@ -239,6 +290,7 @@ const Pricing = () => {
                         amount={paymentData.amount}
                         itemDescription={paymentData.title}
                         paymentData={paymentData}
+                        upcomingClasses={upcomingClasses}
                     />
                 )}
             </section>

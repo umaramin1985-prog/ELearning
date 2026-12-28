@@ -278,8 +278,16 @@
     padding: 0.4rem 1rem;
 }
 
-.admin-action-btn:hover, .admin-action-btn-small:hover {
-    background: var(--secondary-color);
+.admin-action-btn:hover:not(:disabled), .admin-action-btn-small:hover:not(:disabled) {
+    background: var(--primary-dark, #1d4ed8);
+    color: white;
+}
+
+.admin-action-btn:disabled, .admin-action-btn-small:disabled {
+    background: var(--primary-color);
+    color: white;
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .revenue-stats {

@@ -10,8 +10,7 @@
    - **Module 3 (`module-3`)**: Data Visualization & Storytelling
    - **Module 4 (`module-4`)**: Data Modeling and Optimization
    - **Module 5 (`module-5`)**: Power BI Service & Publishing
-   - **Module 6 (`module-6`)**: From Raw Data to Executive Dashboards
-   - Includes downloadable sample project PDFs (`/docs/Historical Sales Report.pdf`, `/docs/Efficiency Report.pdf`), a course demo video (`/videos/powerbi-demo.mp4`), enrolled Module 1 & Module 2 practice assignments (`/docs/Assignments/`), capstone project folders per module (`/docs/Projects/Power BI/Module N/...`, browsed via `ProjectExplorer.jsx`), and an interactive **Power BI, Power Query & DAX Shortcuts Guide + 6-Stage Data Model Startup Checklist** (`ShortcutDeck.jsx`).
+   - Includes downloadable sample project PDFs (`/docs/Historical Sales Report.pdf`, `/docs/Efficiency Report.pdf`), a course demo video (`/videos/powerbi-demo.mp4`), enrolled Module 1, Module 2 & Module 3 practice assignments (`/docs/Assignments/`), a dedicated collapsible **Capstone Projects** section (`/docs/Projects/Power BI/Module 6/...`, browsed via `ProjectExplorer.jsx`), and a collapsible **Power BI, Power Query & DAX Shortcuts Guide + 6-Stage Data Model Startup Checklist** (`ShortcutDeck.jsx`) sharing a single-section accordion with the 5 modules.
 2. **SQL for Data Analysis (`sql`)** — Featured on Home page; syllabus & pricing marked *"Coming Soon"* on `/courses` and `/pricing`.
 3. **MS Access Database Development (`access`)** — Featured on Home page; syllabus & pricing marked *"Coming Soon"*.
 4. **Advanced Excel for Business Analysis (`excel`)** — Featured on Home page; syllabus & pricing marked *"Coming Soon"*.
@@ -41,12 +40,12 @@
 
 ### Backend, Database & Third-Party Integrations
 - **Firebase (`^12.17.1`, `src/firebase.js`)**:
-  - **Firebase Authentication**: Email/Password and Google OAuth (`signInWithPopup` with `prompt: 'select_account'`).
-  - **Cloud Firestore**: Real-time NoSQL database for users, courses, sections, subscriptions, transactions, scheduled sessions, live video rooms, support chats, notifications, ratings/reviews, and contact messages.
+  - **Firebase Authentication**: Email/Password and Google OAuth (`signInWithPopup` with `prompt: 'select_account'`) initialized via `initializeAuth` with `browserLocalPersistence` (`localStorage`) to prevent Chrome IndexedDB `Database is closing/hidden` errors.
+  - **Cloud Firestore**: Real-time NoSQL database for users, courses, sections (`module-1`..`module-5`), classes (with 5-module schedules & overlap prevention), subscriptions, transactions, scheduled sessions, live video rooms, support chats, notifications, ratings/reviews, and contact messages.
 - **Stripe Payments (`stripe` `^23.0.0`, `@stripe/stripe-js` `^10.0.0`)**:
-  - Hosted Stripe Checkout Sessions created via `POST /api/create-checkout-session`.
+  - Hosted Stripe Checkout Sessions created via `POST /api/create-checkout-session` and verified server-side via `GET /api/verify-checkout-session`.
 - **LiveKit Video Conferencing (`livekit-client`, `@livekit/components-react`, `livekit-server-sdk`)**:
-  - Real-time embedded video/audio classrooms (`LiveKitRoom`, `VideoConference`, `RoomAudioRenderer`) powered by JWT tokens from `GET /api/livekit-token`.
+  - Real-time embedded video/audio classrooms (`LiveKitRoom`, `VideoConference`, `RoomAudioRenderer`) powered by Firebase-authenticated JWT tokens from `GET /api/livekit-token`.
 - **Calendar & Scheduling**:
   - `react-big-calendar` (`^1.20.0`) + `date-fns` (`^4.4.0`) in `src/components/CalendarView.jsx`.
 - **Phone Input**:
@@ -64,11 +63,12 @@ c:\Code\ELearning\
 ├── README.md                            # Root project README
 └── elearning-react/                     # Main Vite + React application root
     ├── api/                             # Vercel Serverless Functions (Production API)
-    │   ├── create-checkout-session.js   # POST: Creates Stripe Checkout Session
-    │   └── livekit-token.js             # GET: Generates LiveKit room JWT access token
+    │   ├── create-checkout-session.js   # POST: Creates Stripe Checkout Session (with classId/className metadata)
+    │   ├── verify-checkout-session.js   # GET: Verifies paid Stripe Checkout Session before enrollment
+    │   └── livekit-token.js             # GET: Verifies Firebase ID token & generates LiveKit room JWT
     ├── public/                          # Static assets served at "/"
     │   ├── docs/                        # Sample Power BI PDF reports & Assignments/
-    │   │   └── Assignments/             # Hands-on workbooks & databases (Module 1 & Module 2)
+    │   │   └── Assignments/             # Hands-on workbooks & databases (Module 1, Module 2 & Module 3)
     │   │   └── Projects/                # Capstone project hierarchy: <Course>/<Module N>/<sub-folders>/files
     │   ├── icons/                       # Certification badges (powerbi-badge.webp)
     │   ├── images/                      # WebP images (light/dark variants) & modules/
@@ -85,14 +85,14 @@ c:\Code\ELearning\
     │   │   ├── AdminRoute.jsx           # Route guard: checks VITE_ADMIN_EMAILS + Firestore user doc
     │   │   ├── CalendarView.jsx         # Wrapper around react-big-calendar (month/week/day views)
     │   │   ├── ChatWidget.jsx           # Real-time support chat (User widget + Admin fixed sidebar)
-    │   │   ├── Footer.jsx               # Site footer + dynamic package.json version display (v1.3.1)
+    │   │   ├── Footer.jsx               # Site footer + dynamic package.json version display (v1.4.0)
     │   │   ├── GlobalLiveBanner.jsx     # Pulsing top banner alerting subscribed/cohort users of active live classes
     │   │   ├── Header.jsx               # Fixed top navbar, mobile drawer, theme toggle, notifications, profile
     │   │   ├── Layout.jsx               # Shared page shell (Header, GlobalLiveBanner, persistent LiveClass, Outlet, ChatWidget, A11y, Footer)
     │   │   ├── Loader.jsx               # Animated spinner (inline or fullScreen)
-    │   │   ├── NotificationDropdown.jsx # Real-time bell dropdown + Web Audio API chime (AudioContext)
+    │   │   ├── NotificationDropdown.jsx # Real-time bell dropdown + Web Audio chime + 15-min pre-class reminders
     │   │   ├── ParticleBackground.jsx   # Fixed background canvas rendering theme-aware digital rain
-    │   │   ├── PaymentModal.jsx         # Checkout modal initiating Stripe redirect
+    │   │   ├── PaymentModal.jsx         # Portaled checkout modal with upcoming class selector & Stripe redirect
     │   │   ├── ProjectExplorer.jsx      # Windows Explorer–style capstone project browser (subscribed students only)
     │   │   ├── ProtectedRoute.jsx       # Route guard: verifies auth user + Firestore user doc existence
     │   │   ├── ReviewModal.jsx          # Modal for submitting 1-5 star ratings & private admin reviews

@@ -1,17 +1,33 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import './PaymentModal.css';
 import { useAuth } from '../contexts/AuthContext';
+import { COURSE_MODULES, formatSlotRange } from '../services/classService';
 
-const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData }) => {
+const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, upcomingClasses = [] }) => {
     const [loading, setLoading] = useState(false);
+    const [selectedClassId, setSelectedClassId] = useState('');
     const { user } = useAuth();
 
+    useEffect(() => {
+        if (isOpen) {
+            setSelectedClassId(upcomingClasses.length > 0 ? upcomingClasses[0].id : '');
+        }
+    }, [isOpen, upcomingClasses]);
+
     if (!isOpen) return null;
+
+    const selectedClass = upcomingClasses.find(c => c.id === selectedClassId) || null;
+    const isSingleModule = paymentData?.sectionId && paymentData.sectionId !== 'all';
 
     const handlePayment = async (e) => {
         e.preventDefault();
         if (!user) {
             alert('Please sign in to complete your purchase.');
+            return;
+        }
+        if (!selectedClass) {
+            alert('Please select an upcoming class before proceeding to payment.');
             return;
         }
         setLoading(true);
@@ -24,6 +40,8 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData })
                 },
                 body: JSON.stringify({
                     ...paymentData,
+                    classId: selectedClass.id,
+                    className: selectedClass.name,
                     userId: user.uid,
                 }),
             });
@@ -50,27 +68,115 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData })
         }
     };
 
-    return (
-        <div className="payment-modal-overlay">
-            <div className="payment-modal-content">
+    return createPortal(
+        <div className="payment-modal-overlay" onClick={onClose}>
+            <div
+                className="payment-modal-content"
+                style={{ maxWidth: '580px', maxHeight: 'calc(100vh - 3rem)', overflowY: 'auto' }}
+                onClick={(e) => e.stopPropagation()}
+                data-lenis-prevent
+            >
                 <button className="payment-modal-close" onClick={onClose}>&times;</button>
                 <h2>Secure Checkout</h2>
                 <p className="payment-description">{itemDescription}</p>
                 <div className="payment-amount">${amount}</div>
 
+                <div style={{ textAlign: 'left', marginBottom: '1.25rem' }}>
+                    <label style={{ display: 'block', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-main)', fontSize: '0.92rem' }}>
+                        <i className="fa-solid fa-calendar-check" style={{ color: 'var(--primary-color)', marginRight: '0.4rem' }}></i>
+                        Select an Upcoming Class (Not Yet Started)
+                    </label>
+
+                    {upcomingClasses.length === 0 ? (
+                        <div style={{ padding: '1rem', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: 'var(--text-main)', fontSize: '0.88rem' }}>
+                            No upcoming classes are currently open for registration. Please check back once the instructor schedules the next cohort or contact us.
+                        </div>
+                    ) : (
+                        <>
+                            <select
+                                value={selectedClassId}
+                                onChange={(e) => setSelectedClassId(e.target.value)}
+                                required
+                                style={{
+                                    width: '100%',
+                                    padding: '0.7rem 0.9rem',
+                                    borderRadius: '8px',
+                                    border: '1px solid var(--border-color)',
+                                    background: 'var(--bg-main)',
+                                    color: 'var(--text-main)',
+                                    marginBottom: '0.85rem',
+                                    fontWeight: 600
+                                }}
+                            >
+                                {upcomingClasses.map(cls => (
+                                    <option key={cls.id} value={cls.id}>
+                                        {cls.name} — Starts {new Date(cls.startDateMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                    </option>
+                                ))}
+                            </select>
+
+                            {selectedClass?.moduleSchedule && (
+                                <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--bg-alt)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
+                                    <div style={{ fontWeight: 700, marginBottom: '0.45rem', color: 'var(--primary-color)' }}>
+                                        {selectedClass.name} &mdash; 5-Module Schedule
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                                        {COURSE_MODULES.map(mod => {
+                                            const isTarget = !isSingleModule || paymentData.sectionId === mod.id;
+                                            return (
+                                                <div
+                                                    key={mod.id}
+                                                    style={{
+                                                        display: 'flex',
+                                                        justifyContent: 'space-between',
+                                                        gap: '0.5rem',
+                                                        flexWrap: 'wrap',
+                                                        padding: '0.25rem 0.45rem',
+                                                        borderRadius: '6px',
+                                                        background: isSingleModule && isTarget ? 'rgba(var(--primary-rgb), 0.14)' : 'transparent',
+                                                        opacity: isTarget ? 1 : 0.55
+                                                    }}
+                                                >
+                                                    <span style={{ fontWeight: isTarget ? 600 : 400, color: 'var(--text-main)' }}>
+                                                        Module {mod.num}: {mod.title}
+                                                    </span>
+                                                    <span style={{ color: 'var(--text-light)' }}>
+                                                        {formatSlotRange(selectedClass.moduleSchedule[mod.id])}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+
                 <div className="payment-methods">
-                    <p style={{textAlign: 'center', marginBottom: '1.5rem', color: 'var(--text-main)'}}>
-                        You will be redirected to Stripe's secure checkout page to complete your payment.
+                    <p style={{textAlign: 'center', marginBottom: '1rem', color: 'var(--text-light)', fontSize: '0.88rem'}}>
+                        You will be redirected to Stripe&apos;s secure checkout page to complete your payment.
                     </p>
                 </div>
 
                 <form className="payment-form" onSubmit={handlePayment}>
-                    <button type="submit" className="payment-submit-btn" disabled={loading} style={{background: '#635bff', color: 'white'}}>
+                    <button
+                        type="submit"
+                        className="payment-submit-btn"
+                        disabled={loading || !selectedClass}
+                        style={{
+                            background: '#635bff',
+                            color: 'white',
+                            opacity: (loading || !selectedClass) ? 0.55 : 1,
+                            cursor: (loading || !selectedClass) ? 'not-allowed' : 'pointer'
+                        }}
+                    >
                         {loading ? 'Processing...' : `Pay $${amount} with Stripe`}
                     </button>
                 </form>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
 import format from 'date-fns/format';
 import parse from 'date-fns/parse';
@@ -21,6 +21,9 @@ const localizer = dateFnsLocalizer({
 });
 
 const CalendarView = ({ events, onSelectEvent, onSelectSlot }) => {
+    const [currentDate, setCurrentDate] = useState(() => new Date());
+    const [currentView, setCurrentView] = useState('month');
+
     const dayPropGetter = (date) => {
         const now = new Date();
         now.setHours(0, 0, 0, 0);
@@ -47,8 +50,10 @@ const CalendarView = ({ events, onSelectEvent, onSelectSlot }) => {
                 longPressThreshold={10}
                 selectable={!!onSelectSlot}
                 views={['month', 'week', 'day']}
-                defaultView="month"
-                defaultDate={new Date()}
+                view={currentView}
+                onView={(newView) => setCurrentView(newView)}
+                date={currentDate}
+                onNavigate={(newDate) => setCurrentDate(newDate)}
             />
         </div>
     );
