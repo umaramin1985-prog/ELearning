@@ -90,10 +90,10 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
                     <div style={{ marginBottom: '1.25rem' }}>
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '1.25rem', color: 'var(--text-light)', textDecoration: 'line-through', opacity: 0.7 }}>
-                                ${pricing.basePrice}
+                                ${pricing.basePrice} CAD
                             </span>
                             <span className="payment-amount" style={{ marginBottom: 0 }}>
-                                ${pricing.finalPrice}
+                                ${pricing.finalPrice} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-light)' }}>CAD</span>
                             </span>
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.4rem' }}>
@@ -110,7 +110,7 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
                         </div>
                     </div>
                 ) : (
-                    <div className="payment-amount">${pricing.finalPrice}</div>
+                    <div className="payment-amount">${pricing.finalPrice} <span style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-light)' }}>CAD</span></div>
                 )}
 
                 <div style={{ textAlign: 'left', marginBottom: '1.25rem' }}>
@@ -211,7 +211,7 @@ const PaymentModal = ({ isOpen, onClose, amount, itemDescription, paymentData, u
                             cursor: (loading || !selectedClass) ? 'not-allowed' : 'pointer'
                         }}
                     >
-                        {loading ? 'Processing...' : `Pay $${pricing.finalPrice} with Stripe`}
+                        {loading ? 'Processing...' : `Pay $${pricing.finalPrice} CAD with Stripe`}
                     </button>
                 </form>
             </div>

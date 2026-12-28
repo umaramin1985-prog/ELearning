@@ -565,7 +565,7 @@ const Courses = () => {
                                 )}
                                 <div>
                                     <h1>Welcome, {user.displayName || user.email}</h1>
-                                    {!isAdmin && <p className="subscription-total">Total Invested in Learning: <strong>${totalSpent}</strong></p>}
+                                    {!isAdmin && <p className="subscription-total">Total Invested in Learning: <strong>${totalSpent} CAD</strong></p>}
                                     {isAdmin && <p className="subscription-total">Administrator Mode</p>}
                                     {!isAdmin && userClasses.length > 0 && (
                                         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.45rem' }}>

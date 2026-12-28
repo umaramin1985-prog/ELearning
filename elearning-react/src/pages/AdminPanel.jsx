@@ -1366,7 +1366,7 @@ const AdminPanel = () => {
                                                         <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' }}>
                                                             <div style={{ flex: '1 1 180px' }}>
                                                                 <label style={{ fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem', color: 'var(--text-main)' }}>
-                                                                    Discount Amount ($ off Full Course)
+                                                                    Discount Amount (CAD $ off Full Course)
                                                                 </label>
                                                                 <input
                                                                     type="number"
@@ -1428,7 +1428,7 @@ const AdminPanel = () => {
                                                             </div>
                                                             <div style={{ flex: '1 1 160px' }}>
                                                                 <label style={{ fontSize: '0.76rem', display: 'block', marginBottom: '0.25rem', color: 'var(--text-main)' }}>
-                                                                    Discount Amount ($ off Full Course)
+                                                                    Discount Amount (CAD $ off Full Course)
                                                                 </label>
                                                                 <input
                                                                     type="number"
@@ -1685,11 +1685,11 @@ const AdminPanel = () => {
                                     <h3>Overall Course Rates</h3>
                                     <div className="pricing-inputs">
                                         <div className="form-group">
-                                            <label>Full Course Video Rate ($)</label>
+                                            <label>Full Course Video Rate (CAD $)</label>
                                             <input type="number" value={courseRates.videoRate} onChange={(e) => setCourseRates({...courseRates, videoRate: e.target.value})} />
                                         </div>
                                         <div className="form-group">
-                                            <label>Full Course Live Rate ($)</label>
+                                            <label>Full Course Live Rate (CAD $)</label>
                                             <input type="number" value={courseRates.liveRate} onChange={(e) => setCourseRates({...courseRates, liveRate: e.target.value})} />
                                         </div>
                                         <button className="admin-action-btn" onClick={handleSaveCourseRates}>Save Overall Rates</button>
@@ -1702,8 +1702,8 @@ const AdminPanel = () => {
                                         <thead>
                                             <tr>
                                                 <th>Module</th>
-                                                <th>Video Rate ($)</th>
-                                                <th>Live Online Rate ($)</th>
+                                                <th>Video Rate (CAD $)</th>
+                                                <th>Live Online Rate (CAD $)</th>
                                                 <th>Action</th>
                                             </tr>
                                         </thead>
@@ -1742,8 +1742,8 @@ const AdminPanel = () => {
                             <div className="admin-subscriptions-container">
                                 <div className="revenue-stats">
                                     <div className="stat-card">
-                                        <h3>Total Revenue</h3>
-                                        <p className="stat-value">${totalRevenue.toFixed(2)}</p>
+                                        <h3>Total Revenue (CAD)</h3>
+                                        <p className="stat-value">${totalRevenue.toFixed(2)} CAD</p>
                                     </div>
                                     <div className="stat-card">
                                         <h3>Total Subscriptions</h3>
@@ -1789,7 +1789,7 @@ const AdminPanel = () => {
                                                 <th>Course</th>
                                                 <th>Section</th>
                                                 <th>Type</th>
-                                                <th>Amount ($)</th>
+                                                <th>Amount (CAD $)</th>
                                                 <th>Status</th>
                                                 <th>Grade</th>
                                                 <th>Date</th>
@@ -1968,7 +1968,7 @@ const AdminPanel = () => {
                                                     </select>
                                                 </div>
                                                 <div className="form-group">
-                                                    <label>Amount ($)</label>
+                                                    <label>Amount (CAD $)</label>
                                                     <input type="number" value={newSubscriptionData.amount} onChange={e => setNewSubscriptionData({...newSubscriptionData, amount: e.target.value})} />
                                                 </div>
                                             </div>

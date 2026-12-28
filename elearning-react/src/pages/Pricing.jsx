@@ -233,12 +233,12 @@ const Pricing = () => {
                                     <div style={{ margin: '1.35rem 0' }}>
                                         {bestPromo ? (
                                             <>
-                                                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: '0.65rem', flexWrap: 'wrap' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: '0.65rem', flexWrap: 'wrap' }}>
                                                     <span style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--text-light)', textDecoration: 'line-through', opacity: 0.7 }}>
                                                         ${overallVideoRate}
                                                     </span>
                                                     <span style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--text-main)' }}>
-                                                        ${discountedVideoRate}
+                                                        ${discountedVideoRate} <span style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-light)' }}>CAD</span>
                                                     </span>
                                                 </div>
                                                 <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.4rem' }}>
@@ -256,7 +256,7 @@ const Pricing = () => {
                                             </>
                                         ) : (
                                             <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--text-main)' }}>
-                                                ${overallVideoRate}
+                                                ${overallVideoRate} <span style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-light)' }}>CAD</span>
                                             </div>
                                         )}
                                     </div>
@@ -290,7 +290,7 @@ const Pricing = () => {
                                                         ${overallLiveRate}
                                                     </span>
                                                     <span style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--primary-color)' }}>
-                                                        ${discountedLiveRate}
+                                                        ${discountedLiveRate} <span style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-light)' }}>CAD</span>
                                                     </span>
                                                 </div>
                                                 <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.4rem' }}>
@@ -308,7 +308,7 @@ const Pricing = () => {
                                             </>
                                         ) : (
                                             <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--primary-color)' }}>
-                                                ${overallLiveRate}
+                                                ${overallLiveRate} <span style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-light)' }}>CAD</span>
                                             </div>
                                         )}
                                     </div>
@@ -348,7 +348,7 @@ const Pricing = () => {
                                                     disabled={hasAccess(section.id, 'video')}
                                                     onClick={() => handleSubscribe(section.id, 'video', section.videoRate ?? 99, `Module ${idx + 1}`)}
                                                 >
-                                                    <i className="fa-solid fa-video"></i> {hasAccess(section.id, 'video') ? 'Enrolled' : `Video ($${section.videoRate ?? 99})`}
+                                                    <i className="fa-solid fa-video"></i> {hasAccess(section.id, 'video') ? 'Enrolled' : `Video ($${section.videoRate ?? 99} CAD)`}
                                                 </button>
                                                 <button
                                                     className="btn btn-primary"
@@ -356,7 +356,7 @@ const Pricing = () => {
                                                     disabled={hasAccess(section.id, 'live')}
                                                     onClick={() => handleSubscribe(section.id, 'live', section.liveRate ?? 199, `Module ${idx + 1}`)}
                                                 >
-                                                    <i className="fa-solid fa-headset"></i> {hasAccess(section.id, 'live') ? 'Enrolled' : `Live ($${section.liveRate ?? 199})`}
+                                                    <i className="fa-solid fa-headset"></i> {hasAccess(section.id, 'live') ? 'Enrolled' : `Live ($${section.liveRate ?? 199} CAD)`}
                                                 </button>
                                             </div>
                                         </div>

@@ -320,7 +320,7 @@ export default defineConfig({
                             line_items: [
                                 {
                                     price_data: {
-                                        currency: 'usd',
+                                        currency: 'cad',
                                         product_data: { name: parsedBody.title },
                                         unit_amount: unitAmount,
                                     },
